@@ -9,7 +9,14 @@
 .split-view .tree-toggle { margin-right:auto }
 .split-view .file-tree { width:clamp(128px, 25%, 196px) }
 .split-view .document-heading { padding:8px 12px; min-height:40px; gap:8px; flex-wrap:wrap }
-.split-view .document-heading>.mono { flex:1 1 110px; min-width:0 }
+.document-title { display:flex; align-items:center; gap:6px; min-width:0; max-width:100% }
+.document-title>.mono { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.document-title>.document-close { width:26px; height:26px; font-size:18px; line-height:1; color:#b0bfce }
+.document-title>.document-close:is(:hover,:focus-visible) { background:#2b394a; color:#fff }
+.file-draft-dot { color:var(--green); font-size:9px }
+.split-view .document-title { flex:1 1 110px }
+.split-view .files-body:not(.has-document)>.file-tree { position:static; width:100%; box-shadow:none }
+.split-view .files-body:not(.has-document)>.file-document { display:none }
 .split-view .files-with-comments { flex-wrap:wrap; align-content:stretch; overflow:auto }
 .split-view .files-with-comments>.review-comments-panel { max-width:none; width:100%; max-height:35%; border-top:1px solid var(--line) }
 .split-view .files-with-comments>.file-document { height:65%; overflow:hidden }
@@ -20,7 +27,6 @@
 @container (max-width: 560px) {
   .split-view .files-body { position:relative }
   .split-view .file-tree { position:absolute; inset:0 auto 0 0; width:min(85%, 280px); z-index:3; box-shadow:6px 0 20px #0005 }
-  .split-view .files-body:not(.has-document) .file-tree { width:100%; max-height:none }
   .split-view .nb-cell { grid-template-columns:34px minmax(0,1fr) 26px }
   .split-view .nb-content textarea { font-size:12px; padding:8px }
   .split-view .nb-state span:first-child { flex-basis:100% }

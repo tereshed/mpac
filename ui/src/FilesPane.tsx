@@ -12,7 +12,7 @@ import type { LaunchForReview, SourceLines } from './review-types'
 import CommentableCode from './CommentableCode'
 import ReviewCommentsPanel from './ReviewCommentsPanel'
 import type { FileOpenRequest } from './file-navigation'
-import { sourceLineWindow } from './file-navigation'
+import { fileAfterListing, sourceLineWindow } from './file-navigation'
 import LinkedSourceView from './LinkedSourceView'
 import './terminal-file-links.css'
 import './review-comments.css'
@@ -35,7 +35,8 @@ export function RootSelect({ project, root, onChange, disabled = false }: { proj
 export default function FilesPane({ split, notebooksAvailable, fileDrafts, token, project, root, onRoot, branchesAvailable = false, externalToolbar = false, repositoryRevision = 0, repositoryBusy = false, commentsAvailable = false, sessions = [], onLaunchForReview, onOpenSession, requestedFile, onFileOpened }: { split: boolean; notebooksAvailable: boolean; fileDrafts: Map<string, NotebookDraft>; token: string; project: Project; root: Root; onRoot: (id: string) => void; branchesAvailable?: boolean; externalToolbar?: boolean; repositoryRevision?: number; repositoryBusy?: boolean; commentsAvailable?: boolean; sessions?: Session[]; onLaunchForReview?: LaunchForReview; onOpenSession?: (session: Session) => void; requestedFile?: FileOpenRequest | null; onFileOpened?: (requestId: string) => void }) {
   const [directory, setDirectory] = useState('')
   const [files, setFiles] = useState<FileEntry[]>([])
-  const [selected, setSelected] = useState('')
+  const [selection, setSelected] = useState<string | null>(null)
+  const selected = selection ?? ''
   const [treeOpen, setTreeOpen] = useState(false)
   const showTree = !split || !selected || treeOpen
   const [content, setContent] = useState<string | null>(null)
@@ -62,8 +63,16 @@ export default function FilesPane({ split, notebooksAvailable, fileDrafts, token
     readGeneration.current += 1
     listingRequest.current?.abort(); documentRequest.current?.abort()
   }
+  const closeDocument = () => {
+    documentRequest.current?.abort()
+    setSelected('')
+    setLinkedLocation(null)
+    setRaw(false)
+    setTreeOpen(false)
+    setError('')
+  }
   const resetView = () => {
-    setDirectory(''); setSelected(''); setContent(null); setSourceLines(null); setFiles([]); setError(''); setRaw(false); setLinkedLocation(null)
+    setDirectory(''); setSelected(null); setContent(null); setSourceLines(null); setFiles([]); setError(''); setRaw(false); setLinkedLocation(null)
   }
   useEffect(() => {
     invalidateReads(); resetView(); setLoading(true); setBranchSwitching(false)
@@ -97,7 +106,7 @@ export default function FilesPane({ split, notebooksAvailable, fileDrafts, token
         if (!current()) return
         setFiles([...result.files].sort((a, b) => Number(b.is_dir) - Number(a.is_dir) || a.path.localeCompare(b.path)))
         setError('')
-        setSelected(previous => previous || result.files.find(f => /(^|\/)readme\.md$/i.test(f.path))?.path || '')
+        setSelected(previous => fileAfterListing(previous, result.files))
       })
       .catch(e => { if (current()) setError(errorMessage(e)) })
       .finally(() => { if (current()) setLoading(false) })
@@ -129,6 +138,7 @@ export default function FilesPane({ split, notebooksAvailable, fileDrafts, token
 
   const markdown = /\.(md|markdown|mdown)$/i.test(selected)
   const location = linkedLocation?.path === selected ? linkedLocation : null
+  const closeLabel = notebook ? t('Закрыть ноутбук') : t('Закрыть файл')
   const sourceWindow = sourceLineWindow(sourceLines?.lines.length || 0, location?.line)
   const structuredSource = commentsAvailable && sourceLines && (!location?.line || sourceWindow.found)
   return <div className="files-layout">
@@ -144,11 +154,20 @@ export default function FilesPane({ split, notebooksAvailable, fileDrafts, token
       <aside className="file-tree" hidden={!showTree}>
         <div className="file-tree-heading">{t("ФАЙЛЫ")}{' '}{loading && <span className="loading-dot" />}</div>
         {directory && <button className="file-row parent-folder" onClick={() => setDirectory(directory.split('/').slice(0, -1).join('/'))}>↰ ..</button>}
-        {files.map(file => <button key={file.path} title={file.path} className={`file-row ${selected === file.path ? 'selected' : ''}`} onClick={() => { setLinkedLocation(null); setRaw(false); if (file.is_dir) setDirectory(file.path); else { setSelected(file.path); setTreeOpen(false) } }}><span>{file.is_dir ? '▱' : /\.ipynb$/i.test(file.path) ? '[ ]' : /\.md$/i.test(file.path) ? 'M↓' : '≡'}</span><span>{file.path.split('/').pop()}</span></button>)}
+        {files.map(file => <button key={file.path} title={file.path} className={`file-row ${selected === file.path ? 'selected' : ''}`} onClick={() => { setLinkedLocation(null); setRaw(false); if (file.is_dir) setDirectory(file.path); else { setSelected(file.path); setTreeOpen(false) } }}><span>{file.is_dir ? '▱' : /\.ipynb$/i.test(file.path) ? '[ ]' : /\.md$/i.test(file.path) ? 'M↓' : '≡'}</span>
+          {file.path !== selected && fileDrafts.has(project.id + '\0' + root.id + '\0' + file.path) &&
+            <span className="file-draft-dot" title={t('Несохранённые изменения')} aria-label={t('Несохранённые изменения')}>●</span>}
+          <span>{file.path.split('/').pop()}</span></button>)}
         {!loading && !files.length && <p className="muted small padded">{t("В этой папке нет доступных файлов.")}</p>}
       </aside>
       <section className="file-document">
-        {selected ? <><div className="document-heading"><span className="mono">{selected}{location?.line ? `:${location.line}${location.column ? ':' + location.column : ''}` : ''}</span>{(markdown || notebook) && <div className="segmented"><button className={!raw ? 'active' : ''} onClick={() => setRaw(false)}>{t(notebook ? 'Ноутбук' : 'Просмотр')}</button><button className={raw ? 'active' : ''} onClick={() => setRaw(true)}>{t("Исходник")}</button></div>}</div>
+        {selected ? <><div className="document-heading">
+          <div className="document-title">
+            <span className="mono" title={selected}>{selected}{location?.line ? `:${location.line}${location.column ? ':' + location.column : ''}` : ''}</span>
+            <button type="button" className="icon-button document-close" aria-label={closeLabel}
+              title={showNotebook ? t('Закрыть ноутбук и остановить ядро') : closeLabel} onClick={closeDocument}>×</button>
+          </div>
+          {(markdown || notebook) && <div className="segmented"><button className={!raw ? 'active' : ''} onClick={() => setRaw(false)}>{t(notebook ? 'Ноутбук' : 'Просмотр')}</button><button className={raw ? 'active' : ''} onClick={() => setRaw(true)}>{t("Исходник")}</button></div>}</div>
           {showNotebook ? <NotebookEditor key={draftKey} token={token} projectId={project.id} rootId={root.id} path={selected} drafts={fileDrafts} draftKey={draftKey}
             disabled={branchSwitching || repositoryBusy} />
             : content === null ? <div className="empty-state"><span className="muted">{error ? t("Файл недоступен") : t("Читаем файл…")}</span></div> : markdown && !raw ? <article className="markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{

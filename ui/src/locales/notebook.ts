@@ -1,6 +1,10 @@
 import type { Messages } from '../i18n-types.ts'
 
 export default {
+  "Закрыть ноутбук": { en: "Close notebook", es: "Cerrar cuaderno" },
+  "Закрыть файл": { en: "Close file", es: "Cerrar archivo" },
+  "Закрыть ноутбук и остановить ядро": { en: "Close notebook and stop kernel", es: "Cerrar el cuaderno y detener el kernel" },
+  "Несохранённые изменения": { en: "Unsaved changes", es: "Cambios sin guardar" },
   "Скрыть предупреждение о папках": { en: "Dismiss folder warning", es: "Ocultar aviso de carpetas" },
   "Выбрать ядро": { en: "Select kernel", es: "Elegir kernel" },
   "Ядро": { en: "Kernel", es: "Kernel" },

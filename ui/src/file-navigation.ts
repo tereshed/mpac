@@ -17,3 +17,8 @@ export function sourceLineWindow(total: number, line?: number, limit = 2000): { 
   const start = found && line !== undefined ? Math.max(0, Math.min(line - 1 - 100, count - size)) : 0
   return { start, end: Math.min(count, start + size), found }
 }
+
+/** A null selection allows a default README. An empty string means the user closed the document. */
+export function fileAfterListing(selection: string | null, files: readonly { path: string; is_dir: boolean }[]) {
+  return selection ?? files.find(file => !file.is_dir && /(^|\/)readme\.md$/i.test(file.path))?.path ?? null
+}
