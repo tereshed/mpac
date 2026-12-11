@@ -1,9 +1,19 @@
 import type { Messages } from '../i18n-types.ts'
 
 export default {
+  "Скрыть ноутбук. Ядро продолжит работу.": { en: "Hide notebook and keep the kernel running", es: "Ocultar el cuaderno y mantener el kernel activo" },
+  "Остановить ядро": { en: "Stop kernel", es: "Detener kernel" },
+  "Открыть файл": { en: "Open file", es: "Abrir archivo" },
+  "Быстрый доступ к файлам": { en: "Quick access to files", es: "Acceso rápido a archivos" },
+  "Убрать из быстрого доступа": { en: "Remove from quick access", es: "Quitar del acceso rápido" },
+  "Ядро запущено": { en: "Kernel running", es: "Kernel activo" },
+  "Ошибка ядра": { en: "Kernel error", es: "Error del kernel" },
+  "Выберите файл или вставьте полный путь. Он появится в боковой панели.": { en: "Choose a file or paste its full path to add it to the sidebar.", es: "Elige un archivo o pega la ruta completa para añadirlo a la barra lateral." },
+  "Путь к файлу или папке": { en: "File or folder path", es: "Ruta del archivo o carpeta" },
+  "Выберите обычный файл без символических ссылок": { en: "Choose a regular file without symbolic links", es: "Elige un archivo normal sin enlaces simbólicos" },
+  "Выберите файл заново": { en: "Select the file again", es: "Vuelve a elegir el archivo" },
   "Закрыть ноутбук": { en: "Close notebook", es: "Cerrar cuaderno" },
   "Закрыть файл": { en: "Close file", es: "Cerrar archivo" },
-  "Закрыть ноутбук и остановить ядро": { en: "Close notebook and stop kernel", es: "Cerrar el cuaderno y detener el kernel" },
   "Несохранённые изменения": { en: "Unsaved changes", es: "Cambios sin guardar" },
   "Скрыть предупреждение о папках": { en: "Dismiss folder warning", es: "Ocultar aviso de carpetas" },
   "Выбрать ядро": { en: "Select kernel", es: "Elegir kernel" },

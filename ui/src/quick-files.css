@@ -1,0 +1,23 @@
+.quick-files { margin:0 0 8px; padding:0 0 7px; border-bottom:1px solid var(--line); flex:none; min-width:0 }
+.quick-files .quick-add,.quick-row,.quick-open { display:flex; align-items:center; gap:7px; text-align:left }
+.quick-files .quick-add { width:100%; padding:6px 9px; font-size:12px; color:#d5dfeb; border-radius:6px; background:#1b2531 }
+.quick-add>span { color:var(--green); font-size:15px }
+.quick-add kbd { margin-left:auto; color:#95a9c2; font:10px ui-monospace,monospace }
+.quick-list { max-height:min(24vh,250px); overflow:auto; margin-top:5px }
+.quick-row { border-radius:6px; gap:2px }
+.quick-files .quick-add:hover,.quick-row:hover { background:#253342 }
+.quick-open { flex:1; min-width:0; color:#c7d4e4; padding:6px 4px 6px 9px; font-size:11px }
+.quick-open>span:last-child,.quick-open small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.quick-open small { display:block; font-size:10px; color:#95a9c2; margin-top:3px }
+.quick-open i { height:7px; width:7px; flex:none; border-radius:50%; background:var(--green) }
+.quick-open .running { background:#92ccff; box-shadow:0 0 0 3px #92ccff22 }
+.quick-open .failed { background:#efa99f }
+.quick-stop,.quick-remove { width:26px; height:26px; border-radius:5px; font-size:16px; color:#9dafc2; flex:none }
+.quick-stop { font-size:12px; color:#e7aca3 }
+.quick-stop:hover,.quick-remove:hover { background:#ffffff12; color:white }
+.loose-file { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; overflow:hidden }
+.loose-file .document-title { flex:1; min-width:0 }
+.loose-file .document-title>.mono { direction:rtl; text-align:left }
+.loose-file>.code-input { display:flex; flex:1; min-height:0; background:#0c1119 }
+.loose-file>.code-input>textarea,.loose-file>.code-input>pre { width:100%; height:100%; resize:none; border:none; font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace; padding:16px; white-space:pre }
+.loose-file>img { min-height:0; max-width:100%; object-fit:contain; flex:1 }

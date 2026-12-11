@@ -6,6 +6,8 @@ import remarkGfm from 'remark-gfm'
 import { api, errorMessage, query } from './api'
 import type { FileEntry, Project, Root, Session } from './api'
 import NotebookEditor from './NotebookEditor'
+import type { DocumentFile } from './notebook-jobs.ts'
+import { useNotebookJobs } from './NotebookContext'
 import type { NotebookDraft } from './notebook.ts'
 import BranchSelect from './BranchSelect'
 import type { LaunchForReview, SourceLines } from './review-types'
@@ -32,11 +34,16 @@ export function RootSelect({ project, root, onChange, disabled = false }: { proj
   return <label className="root-select"><span>{t("Папка")}</span><select disabled={disabled} value={root.id} onChange={e => onChange(e.target.value)} aria-label={t("Папка проекта")}>{project.roots.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
 }
 
-export default function FilesPane({ split, notebooksAvailable, fileDrafts, token, project, root, onRoot, branchesAvailable = false, externalToolbar = false, repositoryRevision = 0, repositoryBusy = false, commentsAvailable = false, sessions = [], onLaunchForReview, onOpenSession, requestedFile, onFileOpened }: { split: boolean; notebooksAvailable: boolean; fileDrafts: Map<string, NotebookDraft>; token: string; project: Project; root: Root; onRoot: (id: string) => void; branchesAvailable?: boolean; externalToolbar?: boolean; repositoryRevision?: number; repositoryBusy?: boolean; commentsAvailable?: boolean; sessions?: Session[]; onLaunchForReview?: LaunchForReview; onOpenSession?: (session: Session) => void; requestedFile?: FileOpenRequest | null; onFileOpened?: (requestId: string) => void }) {
+export default function FilesPane({ onSelection, split, notebooksAvailable, fileDrafts, token, project, root, onRoot, branchesAvailable = false, externalToolbar = false, repositoryRevision = 0, repositoryBusy = false, commentsAvailable = false, sessions = [], onLaunchForReview, onOpenSession, requestedFile, onFileOpened }: { onSelection: (file: DocumentFile | null) => void; split: boolean; notebooksAvailable: boolean; fileDrafts: Map<string, NotebookDraft>; token: string; project: Project; root: Root; onRoot: (id: string) => void; branchesAvailable?: boolean; externalToolbar?: boolean; repositoryRevision?: number; repositoryBusy?: boolean; commentsAvailable?: boolean; sessions?: Session[]; onLaunchForReview?: LaunchForReview; onOpenSession?: (session: Session) => void; requestedFile?: FileOpenRequest | null; onFileOpened?: (requestId: string) => void }) {
   const [directory, setDirectory] = useState('')
   const [files, setFiles] = useState<FileEntry[]>([])
   const [selection, setSelected] = useState<string | null>(null)
   const selected = selection ?? ''
+  const { jobs } = useNotebookJobs()
+  useEffect(() => {
+    if (selection === null || requestedFile) return
+    onSelection(selected ? { project: project.id, root: root.id, path: selected } : null)
+  }, [selection, selected, project.id, root.id, requestedFile, onSelection])
   const [treeOpen, setTreeOpen] = useState(false)
   const showTree = !split || !selected || treeOpen
   const [content, setContent] = useState<string | null>(null)
@@ -165,7 +172,7 @@ export default function FilesPane({ split, notebooksAvailable, fileDrafts, token
           <div className="document-title">
             <span className="mono" title={selected}>{selected}{location?.line ? `:${location.line}${location.column ? ':' + location.column : ''}` : ''}</span>
             <button type="button" className="icon-button document-close" aria-label={closeLabel}
-              title={showNotebook ? t('Закрыть ноутбук и остановить ядро') : closeLabel} onClick={closeDocument}>×</button>
+              title={showNotebook && jobs.get(draftKey) ? t('Скрыть ноутбук. Ядро продолжит работу.') : closeLabel} onClick={closeDocument}>×</button>
           </div>
           {(markdown || notebook) && <div className="segmented"><button className={!raw ? 'active' : ''} onClick={() => setRaw(false)}>{t(notebook ? 'Ноутбук' : 'Просмотр')}</button><button className={raw ? 'active' : ''} onClick={() => setRaw(true)}>{t("Исходник")}</button></div>}</div>
           {showNotebook ? <NotebookEditor key={draftKey} token={token} projectId={project.id} rootId={root.id} path={selected} drafts={fileDrafts} draftKey={draftKey}

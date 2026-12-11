@@ -1,11 +1,13 @@
 //! Only DesktopTransport (the authenticated local workspace) owns a kernel.
 //! The renderer supplies project IDs, never a working directory or a command.
 mod environments;
+mod standalone;
 use crate::connection::{NativeClient, NativeResponse};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
@@ -24,6 +26,9 @@ struct File {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 enum Request {
+    SelectFile {
+        path: PathBuf,
+    },
     Open {
         file: File,
     },
@@ -64,7 +69,7 @@ enum Request {
     },
 }
 
-fn workspace(client: &NativeClient, file: &File) -> Result<PathBuf> {
+fn project_root(client: &NativeClient, file: &File) -> Result<PathBuf> {
     let reply = client.request("GET", "/api/state", &[])?;
     ensure!(reply.status == 200, "Workspace unavailable");
     let state: Value = serde_json::from_slice(&reply.body)?;
@@ -148,13 +153,57 @@ impl Drop for Kernel {
 }
 
 #[derive(Default)]
-pub struct Notebook(Mutex<Option<Arc<Kernel>>>);
+pub struct Notebook {
+    kernels: Mutex<HashMap<String, Arc<Kernel>>>,
+    standalone: standalone::Selection,
+}
 
 impl Notebook {
-    fn handle(&self, client: &NativeClient, request: Request) -> Result<Value> {
+    fn workspace(&self, client: &NativeClient, file: &File) -> Result<PathBuf> {
+        if file.project.is_empty() {
+            return self.standalone.root(file);
+        }
+        project_root(client, file)
+    }
+
+    fn register(&self, kernel: Kernel) -> String {
+        let id = kernel.id.clone();
+        self.kernels
+            .lock()
+            .unwrap()
+            .insert(id.clone(), Arc::new(kernel));
+        id
+    }
+
+    fn kernel(&self, id: &str) -> Result<Arc<Kernel>> {
+        self.kernels
+            .lock()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .context("Ядро Python остановлено")
+    }
+
+    fn stop(&self, id: &str) {
+        let kernel = self.kernels.lock().unwrap().remove(id);
+        if let Some(kernel) = kernel {
+            kernel.stop();
+        }
+    }
+
+    fn handle(
+        &self,
+        app: &tauri::AppHandle,
+        client: &NativeClient,
+        request: Request,
+    ) -> Result<Value> {
         match request {
+            Request::SelectFile { path } => self.standalone.select(app, path),
             Request::Open { file } => {
-                let root = workspace(client, &file)?;
+                let root = self.workspace(client, &file)?;
+                if file.project.is_empty() && !file.path.to_ascii_lowercase().ends_with(".ipynb") {
+                    return standalone::read(&root, &file.path);
+                }
                 let item = mpac_workspace::open_notebook(&root, &file.path)?;
                 Ok(json!({"content":item.content, "revision":item.revision,
                     "venv":root.join(".venv/bin/python").is_file()}))
@@ -164,28 +213,33 @@ impl Notebook {
                 revision,
                 content,
             } => {
-                let root = workspace(client, &file)?;
-                let revision =
-                    mpac_workspace::save_notebook(&root, &file.path, &revision, &content)?;
+                let root = self.workspace(client, &file)?;
+                let revision = if file.project.is_empty()
+                    && !file.path.to_ascii_lowercase().ends_with(".ipynb")
+                {
+                    mpac_workspace::save_edit(&root, &file.path, &revision, &content)?
+                } else {
+                    mpac_workspace::save_notebook(&root, &file.path, &revision, &content)?
+                };
                 Ok(json!({"revision":revision}))
             }
             Request::Environments { file, saved } => {
-                let root = workspace(client, &file)?;
+                let root = self.workspace(client, &file)?;
                 Ok(
                     json!({"items":environments::discover(&root, saved), "system":environments::system(), "conda":environments::conda(), "root":root}),
                 )
             }
             Request::Attach { file, prefix } => {
-                workspace(client, &file)?;
+                self.workspace(client, &file)?;
                 Ok(json!(environments::resolve(&prefix)?))
             }
             Request::Create { file, kind, name } => {
-                let root = workspace(client, &file)?;
+                let root = self.workspace(client, &file)?;
                 mpac_workspace::open_notebook(&root, &file.path)?;
                 Ok(json!(environments::create(&root, kind, &name)?))
             }
             Request::Install { file, prefix } => {
-                let root = workspace(client, &file)?;
+                let root = self.workspace(client, &file)?;
                 mpac_workspace::open_notebook(&root, &file.path)?;
                 let item = environments::resolve(&prefix)?;
                 environments::install(&item)?;
@@ -196,7 +250,7 @@ impl Notebook {
                 environment,
                 venv,
             } => {
-                let root = workspace(client, &file)?;
+                let root = self.workspace(client, &file)?;
                 mpac_workspace::open_notebook(&root, &file.path)?;
                 let target = root.join(file.path);
                 let cwd = target.parent().context("Папка проекта недоступна")?;
@@ -208,38 +262,26 @@ impl Notebook {
                     Some(prefix) => environments::resolve(&prefix)?.python,
                     None => environments::system().context("Не удалось запустить Python 3")?,
                 };
-                let kernel = Arc::new(Kernel::start(&python, cwd)?);
-                let id = kernel.id.clone();
-                if let Some(old) = self.0.lock().unwrap().replace(kernel) {
-                    old.stop();
-                }
+                let id = self.register(Kernel::start(&python, cwd)?);
                 Ok(json!({"id":id}))
             }
-            Request::Run { id, source } => {
-                let kernel = self
-                    .0
-                    .lock()
-                    .unwrap()
-                    .as_ref()
-                    .filter(|k| k.id == id)
-                    .cloned()
-                    .context("Ядро Python остановлено")?;
-                kernel.execute(&source)
-            }
+            Request::Run { id, source } => self.kernel(&id)?.execute(&source),
             Request::Stop { id } => {
-                let mut current = self.0.lock().unwrap();
-                if current.as_ref().is_some_and(|k| k.id == id) {
-                    current.take().unwrap().stop();
-                }
+                self.stop(&id);
                 Ok(json!({}))
             }
         }
     }
 
-    pub fn request(&self, client: &NativeClient, body: &[u8]) -> Result<NativeResponse> {
+    pub fn request(
+        &self,
+        app: &tauri::AppHandle,
+        client: &NativeClient,
+        body: &[u8],
+    ) -> Result<NativeResponse> {
         let result = serde_json::from_slice(body)
             .map_err(anyhow::Error::from)
-            .and_then(|request| self.handle(client, request));
+            .and_then(|request| self.handle(app, client, request));
         let (status, value) = match result {
             Ok(value) => (200, value),
             Err(error) => (
@@ -273,6 +315,28 @@ mod tests {
                 .extend(extra.as_object().unwrap().clone());
             assert!(serde_json::from_value::<Request>(input).is_err());
         }
+    }
+
+    #[test]
+    #[ignore = "requires Python 3 with jupyter_client and ipykernel"]
+    fn jupyter_kernels_survive_other_notebooks_and_stop_independently() {
+        let pool = Notebook::default();
+        let cwd = std::env::temp_dir().canonicalize().unwrap();
+        let first = pool.register(Kernel::start(Path::new("python3"), &cwd).unwrap());
+        pool.kernel(&first).unwrap().execute("v = 41").unwrap();
+        let second = pool.register(Kernel::start(Path::new("python3"), &cwd).unwrap());
+        let job = pool.kernel(&second).unwrap();
+        let run = std::thread::spawn(move || job.execute("v = 10; import time; time.sleep(60)"));
+        let result = pool.kernel(&first).unwrap().execute("v + 1").unwrap();
+        assert_eq!(result["outputs"][0]["data"]["text/plain"], "42");
+        pool.stop(&second);
+        assert!(run.join().unwrap().is_err());
+        assert!(pool.kernel(&second).is_err());
+        assert_eq!(
+            pool.kernel(&first).unwrap().execute("v").unwrap()["outputs"][0]["data"]["text/plain"],
+            "41"
+        );
+        pool.stop(&first);
     }
 
     #[test]

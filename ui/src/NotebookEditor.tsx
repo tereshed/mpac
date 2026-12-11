@@ -3,11 +3,12 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { ApiError, api, errorMessage } from './api'
 import { t } from './i18n.ts'
-import { executionIndices, lines, newCell, notebookEnterAction, parseNotebook, pythonNotebook, renderOutput, withSource } from './notebook.ts'
-import type { Cell, Notebook, NotebookDraft, Result } from './notebook.ts'
+import { lines, newCell, notebookEnterAction, parseNotebook, pythonNotebook, renderOutput, withSource } from './notebook.ts'
+import type { Cell, Notebook, NotebookDraft } from './notebook.ts'
 import { CodeInput } from './CodeText'
 import KernelPicker, { kernelPreference } from './KernelPicker'
 import { readPreference } from './session-management'
+import { useNotebookJobs } from './NotebookContext'
 import './notebook.css'
 
 interface Props {
@@ -31,29 +32,30 @@ function Output({ cell }: { cell: Cell }) {
 export default function NotebookEditor({ token, projectId, rootId, path, drafts, draftKey, disabled }: Props) {
   const file = useMemo(() => ({ project: projectId, root: rootId, path }), [projectId, rootId, path])
   const [base, setBase] = useState<NotebookDraft>()
-  const [book, setBook] = useState<Notebook | null>(null)
+  const { jobs } = useNotebookJobs()
+  const job = jobs.get(draftKey)
+  const draft = drafts.get(draftKey)
+  const [lastEdit, setLastEdit] = useState<{ draft: NotebookDraft; book: Notebook }>()
+  const book = useMemo(() => {
+    if (!base) return null
+    if (lastEdit && lastEdit.draft === draft) return lastEdit.book
+    return parseNotebook((draft ?? base).text)
+  }, [base, draft, lastEdit])
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
   const [reload, setReload] = useState(0)
-  const [running, setRunning] = useState<number | null>(null)
+  const running = job?.running ?? null
   const [markdownEdit, setMarkdownEdit] = useState<number | null>(null)
   const [environment, setEnvironment] = useState(() => readPreference(kernelPreference(file), ''))
-  const [missing, setMissing] = useState(false)
-  const [python, setPython] = useState('')
-  const kernel = useRef('')
-  const generation = useRef(0)
+  const missing = !!job?.missing
+  const python = job?.id ? job.python : ''
+  const jobError = missing ? t('Установите пакеты для ядра') + ' · ' + job?.python + ' -m pip install ipykernel jupyter_client' : job?.error
   const list = useRef<HTMLDivElement>(null)
   const request = <T,>(body: unknown, signal?: AbortSignal) => api<T>(token, '/native/notebook', body, signal)
-  const stop = () => {
-    generation.current++
-    const id = kernel.current
-    kernel.current = ''
-    if (id) void request({ action: 'stop', id }).catch(() => {})
-  }
   const reset = () => {
-    stop()
-    setRunning(null); setPython(''); setError('')
+    jobs.stop(draftKey)
+    setError('')
   }
 
   useEffect(() => {
@@ -65,12 +67,20 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
         const draft = reload === 0 && drafts.get(draftKey)
         if (!draft) drafts.delete(draftKey)
         const current = draft || { ...data, text: data.content }
-        setBase(current); setBook(parseNotebook(current.text))
+        setBase(current)
         if (draft && draft.content !== data.content) setError(t('Файл изменился на диске. Черновик сохранён.'))
       })
       .catch(e => { if (!abort.signal.aborted) setError(errorMessage(e)) })
-    return () => { abort.abort(); stop() }
+    return () => abort.abort()
   }, [file, token, draftKey, drafts, reload])
+
+  const loaded = !!book
+  useLayoutEffect(() => {
+    const pane = list.current
+    if (!pane || !loaded) return
+    pane.scrollTop = jobs.scrollPositions.get(draftKey) ?? 0
+    return () => { jobs.scrollPositions.set(draftKey, pane.scrollTop) }
+  }, [jobs, draftKey, loaded])
 
   const dirty = drafts.has(draftKey)
   const busy = saving || running !== null || disabled
@@ -79,8 +89,9 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
     if (!book || !base) return
     const next = { ...book, cells }
     const text = JSON.stringify(next, null, 1) + '\n'
-    drafts.set(draftKey, { ...base, text })
-    setBook(next); setSaved(false)
+    const edited = { ...base, text }
+    drafts.set(draftKey, edited)
+    setLastEdit({ draft: edited, book: next }); setSaved(false)
   }
   const save = async () => {
     const draft = drafts.get(draftKey)
@@ -122,37 +133,13 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
     focus(index + 1)
   }
   const run = async (target: number | 'all', advance = false) => {
-    if (busy || !book || !valid) return
-    const indices = executionIndices(book.cells, target)
-    if (!indices.length) return
-    const epoch = ++generation.current
-    const cells = [...book.cells]
-    setError(''); setMissing(false); setRunning(indices[0])
-    try {
-      if (!kernel.current) {
-        const { id } = await request<{ id: string }>({ action: 'start', file, environment: environment || null })
-        if (generation.current !== epoch) { void request({ action: 'stop', id }).catch(() => {}); return }
-        kernel.current = id
-      }
-      for (const index of indices) {
-        setRunning(index)
-        const result = await request<Result>({ action: 'run', id: kernel.current, source: lines(cells[index].source) })
-        if (generation.current !== epoch) return
-        if (result.error) {
-          setMissing(result.error === 'missing')
-          const message = result.error === 'missing' ? t('Установите пакеты для ядра') + ' · ' + result.python + ' -m pip install ipykernel jupyter_client' : result.error
-          throw new Error(message)
-        }
-        setPython(result.python)
-        cells[index] = { ...cells[index], outputs: result.outputs, execution_count: result.execution_count }
-        update([...cells])
-        if (result.failed) { list.current?.children[index]?.scrollIntoView({ block: 'nearest' }); break }
-        // A slow cell must not steal typing focus back from the terminal.
-        if (advance && list.current?.children[index]?.contains(document.activeElement)) advanceFrom(index, cells)
-      }
-    } catch (e) {
-      if (generation.current === epoch) { reset(); setError(errorMessage(e)) }
-    } finally { if (generation.current === epoch) setRunning(null) }
+    if (busy || !book || !base || !valid) return
+    setError(''); setSaved(false)
+    const result = await jobs.run(file, environment, base, book, target)
+    if (!result || !list.current) return
+    const element = list.current.children[result.index]
+    if (result.failed) element?.scrollIntoView({ block: 'nearest' })
+    else if (advance && element?.contains(document.activeElement)) advanceFrom(result.index, result.cells)
   }
 
   const add = (kind: 'code' | 'markdown') => {
@@ -169,21 +156,22 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
       // Modified Enter is reserved for cells, even when Run all has focus.
       if (notebookEnterAction(e.nativeEvent)) { e.preventDefault(); e.stopPropagation() }
     }}>
-      {running !== null ? <button className="button secondary compact nb-stop" onClick={reset}>■ {t('Остановить и сбросить ядро')}</button>
+      {running !== null ? <button className="button secondary compact nb-stop" onClick={reset}>■ {t('Остановить ядро')}</button>
         : <button className="button primary compact" disabled={busy || !valid || !hasCode} onClick={() => void run('all')}>▶ {t('Выполнить все')}</button>}
       <button className="button secondary compact" disabled={busy} onClick={() => add('code')}>+ {t('Код')}</button>
       <button className="button secondary compact" disabled={busy} onClick={() => add('markdown')}>+ Markdown</button>
       <button className="button secondary compact" disabled={busy || !dirty} onClick={() => void save()}>{t('Сохранить файл')}{dirty ? ' •' : ''}</button>
-      {python && running === null && <button className="button secondary compact" onClick={reset}>↻ {t('Сбросить ядро')}</button>}
+      {python && running === null && <button className="button secondary compact" onClick={reset}>■ {t('Остановить ядро')}</button>}
       <KernelPicker token={token} file={file} disabled={busy} active={!!python} prefix={environment} missing={missing}
-        onChange={value => { reset(); setMissing(false); setEnvironment(value) }} />
+        onChange={value => { reset(); setEnvironment(value) }} />
       {dirty && <button className="nb-link" disabled={busy} onClick={() => {
         if (window.confirm(t('Сбросить черновик и открыть текущую версию файла?'))) {
-          reset(); setMarkdownEdit(null); setReload(v => v + 1)
+          setMarkdownEdit(null); setReload(v => v + 1)
         }
       }}>{t('Сбросить черновик')}</button>}
     </div>}
     {error && <div role="alert" className="inline-error">{error}</div>}
+    {jobError && <div role="alert" className="inline-error">{t(jobError)}</div>}
     {!base && !error && <div className="empty-state">{t('Читаем файл…')}</div>}
     {base && !book && <div className="notice">{t('Не удалось прочитать ноутбук Jupyter 4. Проверьте JSON в исходнике.')}</div>}
     {book && <>

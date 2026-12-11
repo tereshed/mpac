@@ -561,7 +561,7 @@ impl Transport for DesktopTransport {
     fn request(&self, method: &str, path: &str, body: &[u8]) -> Result<NativeResponse> {
         #[cfg(target_os = "macos")]
         if method == "POST" && path == "/api/native/notebook" {
-            return self.notebook.request(&self.client, body);
+            return self.notebook.request(&self.app, &self.client, body);
         }
         if !path.starts_with("/api/native/phone/") {
             return self.client.request(method, path, body);

@@ -21,7 +21,17 @@ In the local desktop workspace, open a Jupyter v4 `.ipynb` in **Files**. Use
 **Run all**, the play button next to a cell, or **Shift+Enter** to run and advance.
 **Cmd+S** saves edits and outputs together. Opening a notebook never runs code.
 Only run trusted notebooks and environments. Code runs with your account's
-permissions in the notebook directory. Leaving the notebook stops its kernel.
+permissions in the notebook directory.
+
+Closing a notebook or switching sessions leaves its kernel and queued cells
+running. Select the notebook in the sidebar to return to its results, or use
+**Stop kernel** in the notebook or sidebar to end that kernel. Save with
+**Cmd+S** before quitting or reconnecting. Drafts and kernels live in memory.
+
+Use **Open file** in the sidebar or **Cmd+O** to browse or paste a full path.
+Selected files stay in quick access. Confirm opening an individual file outside
+your projects on macOS. Its folder stays outside the project. Removing a
+shortcut from the sidebar keeps the file on disk.
 
 Open **Kernel** to select system Python 3 or a detected environment. **Add**
 accepts a venv or Conda directory or its `bin/python` path. **+ Python venv**
