@@ -1,5 +1,10 @@
 import type { Messages } from '../i18n-types'
 export default {
+  'Рядом': { en: 'Split view', es: 'Vista dividida' },
+  'Терминал слева, файлы справа': { en: 'Terminal on the left, files on the right', es: 'Terminal a la izquierda, archivos a la derecha' },
+  'Изменить ширину терминала': { en: 'Resize terminal', es: 'Ajustar ancho del terminal' },
+  'Скрыть список файлов': { en: 'Hide file list', es: 'Ocultar lista de archivos' },
+  'Показать список файлов': { en: 'Show file list', es: 'Mostrar lista de archivos' },
   "Ввод в терминал": { "en": "Terminal input", "es": "Entrada del terminal" },
   "Команда или текст…": { "en": "Command or text…", "es": "Comando o texto…" },
   "Отправить в терминал": { "en": "Send to terminal", "es": "Enviar al terminal" },

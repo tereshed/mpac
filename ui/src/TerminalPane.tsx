@@ -186,23 +186,48 @@ export default function TerminalPane({ token, session, voice, visible, compact =
       linkHint.hidden = false
     }
     term.options.linkHandler = { allowNonHttpProtocols: true, activate: activateLink, hover: showHint, leave: hideHint }
+    const linksOnLine = (bufferLineNumber: number) => {
+      const buffer = term.buffer.active
+      let start = bufferLineNumber - 1
+      while (start > 0 && buffer.getLine(start)?.isWrapped && bufferLineNumber - start < MAX_TERMINAL_LINK_ROWS) start--
+      const first = buffer.getLine(start)
+      if (!first || first.isWrapped) return []
+      const rows = [first]
+      let next = start + 1
+      while (rows.length < MAX_TERMINAL_LINK_ROWS && buffer.getLine(next)?.isWrapped) { rows.push(buffer.getLine(next)!); next++ }
+      if (buffer.getLine(next)?.isWrapped) return []
+      return findTerminalLinksInRows(rows, start + 1).filter(link => link.range.start.y <= bufferLineNumber && link.range.end.y >= bufferLineNumber)
+    }
     const links = term.registerLinkProvider({
-      provideLinks(bufferLineNumber, callback) {
+      provideLinks(line, callback) {
         if (!alive()) { callback(undefined); return }
-        const buffer = term.buffer.active
-        let start = bufferLineNumber - 1
-        while (start > 0 && buffer.getLine(start)?.isWrapped && bufferLineNumber - start < MAX_TERMINAL_LINK_ROWS) start--
-        const first = buffer.getLine(start)
-        if (!first || first.isWrapped) { callback(undefined); return }
-        const rows = [first]
-        let next = start + 1
-        while (rows.length < MAX_TERMINAL_LINK_ROWS && buffer.getLine(next)?.isWrapped) { rows.push(buffer.getLine(next)!); next++ }
-        if (buffer.getLine(next)?.isWrapped) { callback(undefined); return }
-        callback(findTerminalLinksInRows(rows, start + 1).filter(link => link.range.start.y <= bufferLineNumber && link.range.end.y >= bufferLineNumber && (fileOpener.current || terminalWebUrl(link.text))).map(link => ({
+        callback(linksOnLine(line).filter(link => fileOpener.current || terminalWebUrl(link.text)).map(link => ({
           ...link, activate: activateLink, hover: showHint, leave: hideHint,
         })))
       },
     })
+    // xterm normally activates on mouseup and stops propagation. After a resize
+    // or a click without a preceding mousemove it may have no cached hover.
+    const fileAtPointer = (event: MouseEvent) => {
+      if (!event.isTrusted || !modifiedLinkClick(event) || !isVisible.current || !fileOpener.current) return
+      const screen = element.querySelector('.xterm-screen')
+      if (!screen || !(event.target instanceof Node) || !screen.contains(event.target)) return
+      const rect = screen.getBoundingClientRect()
+      if (event.clientX < rect.left || event.clientX >= rect.right || event.clientY < rect.top || event.clientY >= rect.bottom) return
+      const x = 1 + Math.floor((event.clientX - rect.left) * term.cols / rect.width)
+      const y = 1 + term.buffer.active.viewportY + Math.floor((event.clientY - rect.top) * term.rows / rect.height)
+      return linksOnLine(y).find(({ range: { start, end }, text }) =>
+        (y !== start.y || x >= start.x) && (y !== end.y || x <= end.x) && !terminalWebUrl(text))?.text
+    }
+    let pressedFile: string | undefined
+    const rememberFile = (event: MouseEvent) => { pressedFile = fileAtPointer(event) }
+    const openWithoutHover = (event: MouseEvent) => {
+      const reference = pressedFile
+      pressedFile = undefined
+      if (reference && !event.defaultPrevented && !term.hasSelection() && fileAtPointer(event) === reference) activateFile(event, reference)
+    }
+    element.addEventListener('mousedown', rememberFile, true)
+    element.addEventListener('mouseup', openWithoutHover)
     term.options.disableStdin = !running.current
 
     const syncPassiveSurface = () => {
@@ -529,6 +554,8 @@ export default function TerminalPane({ token, session, voice, visible, compact =
       element.removeEventListener('touchend', touchEnd)
       element.removeEventListener('touchcancel', touchEnd)
       input.dispose()
+      element.removeEventListener('mousedown', rememberFile, true)
+      element.removeEventListener('mouseup', openWithoutHover)
       links.dispose()
       linkHint.remove()
       if (hint.current?.element === linkHint) hint.current = null

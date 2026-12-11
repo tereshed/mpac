@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { lines, newCell, parseNotebook, pythonNotebook, renderOutput, withSource } from '../src/notebook.ts'
+import { executionIndices, lines, newCell, notebookEnterAction, parseNotebook, pythonNotebook, renderOutput, withSource } from '../src/notebook.ts'
 
 const cell = { cell_type: 'code', id: 'existing', metadata: { tags: ['keep'] }, source: ['a = 3\n', 'a + 4'], outputs: [], execution_count: null }
 const notebook = { nbformat: 4, nbformat_minor: 5, cells: [cell], metadata: { kernelspec: { language: 'python' }, custom: { flag: true } } }
@@ -32,4 +32,26 @@ test('renders only text and raster results, without HTML, scripts or external im
   assert.equal(renderOutput({ data: { 'image/png': ['aG', 'k='] } }).image, 'data:image/png;base64,aGk=')
   assert.equal(renderOutput({ output_type: 'error', traceback: ['\x1b[31mBad\x1b[0m', 'line'] }).text, 'Bad\nline')
   assert.deepEqual(renderOutput({ output_type: 'stream', name: 'stderr', text: ['A', 'B'] }), { text: 'AB', error: true })
+})
+
+test('Shift+Enter runs and advances, including the numeric keypad and non-Latin layouts', () => {
+  const enter = { key: 'Enter', code: 'Enter', shiftKey: true }
+  assert.equal(notebookEnterAction(enter), 'advance')
+  assert.equal(notebookEnterAction({ ...enter, key: 'Unidentified', code: 'NumpadEnter' }), 'advance')
+  assert.equal(notebookEnterAction({ ...enter, key: 'Unidentified' }), 'advance')
+  for (const modifier of ['ctrlKey', 'metaKey']) {
+    assert.equal(notebookEnterAction({ ...enter, shiftKey: false, [modifier]: true }), 'stay')
+  }
+  for (const other of [{ shiftKey: false }, { isComposing: true }, { keyCode: 229 }, { altKey: true },
+    { key: 'Ы', code: 'KeyS' }]) {
+    assert.equal(notebookEnterAction({ ...enter, ...other }), null)
+  }
+})
+
+test('a single execution never queues any other cells, including adjacent code', () => {
+  const cells = ['code', 'code', 'code', 'markdown'].map(cell_type => ({ cell_type }))
+  assert.deepEqual(executionIndices(cells, 1), [1])
+  assert.deepEqual(executionIndices(cells, 3), [])
+  assert.deepEqual(executionIndices(cells, -1), [])
+  assert.deepEqual(executionIndices(cells, 'all'), [0, 1, 2])
 })

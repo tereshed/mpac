@@ -8,7 +8,8 @@
 .nb-state span:last-child { font-family:ui-monospace,monospace }
 .nb-list { overflow:auto; flex:1; padding:16px 10px 80px 4px }
 .nb-cell { display:grid; grid-template-columns:46px minmax(0,1fr) 28px; padding:5px 0; border-left:2px solid transparent; margin-bottom:7px }
-.nb-cell:focus-within,.nb-running { border-left-color:var(--green) }
+.nb-cell:focus-within,.nb-running { border-left-color:var(--green); background:#b9e5a407 }
+.nb-cell:focus { outline:none; box-shadow:inset 2px 0 var(--green) }
 .nb-gutter,.nb-tools { display:flex; flex-direction:column; align-items:center; gap:4px; padding-top:4px; color:#8ca0b6 }
 .nb-gutter { font:11px/1.6 ui-monospace,monospace }
 .nb-tools button,.nb-play { font-size:15px; border-radius:5px; width:24px; height:24px; padding:0 }

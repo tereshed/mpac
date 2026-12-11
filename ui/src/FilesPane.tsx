@@ -31,10 +31,12 @@ export function RootSelect({ project, root, onChange, disabled = false }: { proj
   return <label className="root-select"><span>{t("Папка")}</span><select disabled={disabled} value={root.id} onChange={e => onChange(e.target.value)} aria-label={t("Папка проекта")}>{project.roots.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
 }
 
-export default function FilesPane({ notebooksAvailable, fileDrafts, token, project, root, onRoot, branchesAvailable = false, externalToolbar = false, repositoryRevision = 0, repositoryBusy = false, commentsAvailable = false, sessions = [], onLaunchForReview, onOpenSession, requestedFile, onFileOpened }: { notebooksAvailable: boolean; fileDrafts: Map<string, NotebookDraft>; token: string; project: Project; root: Root; onRoot: (id: string) => void; branchesAvailable?: boolean; externalToolbar?: boolean; repositoryRevision?: number; repositoryBusy?: boolean; commentsAvailable?: boolean; sessions?: Session[]; onLaunchForReview?: LaunchForReview; onOpenSession?: (session: Session) => void; requestedFile?: FileOpenRequest | null; onFileOpened?: (requestId: string) => void }) {
+export default function FilesPane({ split, notebooksAvailable, fileDrafts, token, project, root, onRoot, branchesAvailable = false, externalToolbar = false, repositoryRevision = 0, repositoryBusy = false, commentsAvailable = false, sessions = [], onLaunchForReview, onOpenSession, requestedFile, onFileOpened }: { split: boolean; notebooksAvailable: boolean; fileDrafts: Map<string, NotebookDraft>; token: string; project: Project; root: Root; onRoot: (id: string) => void; branchesAvailable?: boolean; externalToolbar?: boolean; repositoryRevision?: number; repositoryBusy?: boolean; commentsAvailable?: boolean; sessions?: Session[]; onLaunchForReview?: LaunchForReview; onOpenSession?: (session: Session) => void; requestedFile?: FileOpenRequest | null; onFileOpened?: (requestId: string) => void }) {
   const [directory, setDirectory] = useState('')
   const [files, setFiles] = useState<FileEntry[]>([])
   const [selected, setSelected] = useState('')
+  const [treeOpen, setTreeOpen] = useState(false)
+  const showTree = !split || !selected || treeOpen
   const [content, setContent] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -77,7 +79,7 @@ export default function FilesPane({ notebooksAvailable, fileDrafts, token, proje
     if (!requestedFile || requestedFile.projectId !== project.id || requestedFile.rootId !== root.id || branchSwitching || repositoryBusy) return
     invalidateReads(); setError(''); setContent(null); setSourceLines(null)
     setDirectory(requestedFile.path.split('/').slice(0, -1).join('/'))
-    setSelected(requestedFile.path); setRaw(!!requestedFile.line); setLinkedLocation(requestedFile)
+    setTreeOpen(false); setSelected(requestedFile.path); setRaw(!!requestedFile.line); setLinkedLocation(requestedFile)
     setRevision(value => value + 1)
     onFileOpened?.(requestedFile.requestId)
   }, [requestedFile?.requestId, token, project.id, root.id, repositoryBusy, branchSwitching])
@@ -130,14 +132,18 @@ export default function FilesPane({ notebooksAvailable, fileDrafts, token, proje
   const structuredSource = commentsAvailable && sourceLines && (!location?.line || sourceWindow.found)
   return <div className="files-layout">
     {!externalToolbar && <div className={`panel-toolbar files-toolbar ${branchesAvailable ? 'with-branches' : ''}`}><RootSelect project={project} root={root} onChange={onRoot} disabled={branchSwitching} />{branchesAvailable && <BranchSelect key={context} token={token} projectId={project.id} rootId={root.id} revision={revision} onBeforeSwitch={() => { invalidateReads(); resetView(); setLoading(true); setBranchSwitching(true) }} onAfterSwitch={() => { invalidateReads(); resetView(); setLoading(true); setBranchSwitching(false); setRevision(value => value + 1) }} onExternalChange={() => { invalidateReads(); resetView(); setLoading(true); setRevision(value => value + 1) }} />}<span className="path-hint" title={root.path}>{root.path}</span><button className="icon-button" disabled={branchSwitching} onClick={() => { invalidateReads(); setLoading(true); setRevision(value => value + 1) }} title={branchesAvailable ? t("Обновить файлы и ветки") : t("Обновить файлы")} aria-label={branchesAvailable ? t("Обновить файлы и ветки") : t("Обновить файлы")}>↻</button></div>}
-    {commentsAvailable && <div className="files-comments-tools"><button type="button" className="button secondary compact" aria-pressed={showComments} onClick={() => setShowComments(value => !value)}>{showComments ? t("Скрыть комментарии") : t("Комментарии")}</button>{selected && markdown && !raw && <button type="button" className="button secondary compact" onClick={() => { setRaw(true); setShowComments(true) }}>{t("Комментировать исходник")}</button>}</div>}
+    {(commentsAvailable || (split && selected)) && <div className="files-comments-tools">
+      {split && selected && <button type="button" className="button secondary compact tree-toggle" aria-expanded={showTree}
+        onClick={() => setTreeOpen(value => !value)}>{showTree ? t('Скрыть список файлов') : t('Показать список файлов')}</button>}
+      {commentsAvailable && <><button type="button" className="button secondary compact" aria-pressed={showComments} onClick={() => setShowComments(value => !value)}>{showComments ? t("Скрыть комментарии") : t("Комментарии")}</button>{selected && markdown && !raw && <button type="button" className="button secondary compact" onClick={() => { setRaw(true); setShowComments(true) }}>{t("Комментировать исходник")}</button>}</>}
+    </div>}
     {branchSwitching && <div className="files-branch-switching" role="status">{t("Переключаем ветку. Список файлов и открытый документ обновятся после завершения.")}</div>}
     {error && <div className="inline-error" role="alert">{t(error)}</div>}
-    <div className={`files-body ${commentsAvailable && showComments ? 'files-with-comments' : ''}`}>
-      <aside className="file-tree">
+    <div className={`files-body ${selected ? 'has-document' : ''} ${commentsAvailable && showComments ? 'files-with-comments' : ''}`}>
+      <aside className="file-tree" hidden={!showTree}>
         <div className="file-tree-heading">{t("ФАЙЛЫ")}{' '}{loading && <span className="loading-dot" />}</div>
         {directory && <button className="file-row parent-folder" onClick={() => setDirectory(directory.split('/').slice(0, -1).join('/'))}>↰ ..</button>}
-        {files.map(file => <button key={file.path} title={file.path} className={`file-row ${selected === file.path ? 'selected' : ''}`} onClick={() => { setLinkedLocation(null); setRaw(false); file.is_dir ? setDirectory(file.path) : setSelected(file.path) }}><span>{file.is_dir ? '▱' : /\.ipynb$/i.test(file.path) ? '[ ]' : /\.md$/i.test(file.path) ? 'M↓' : '≡'}</span><span>{file.path.split('/').pop()}</span></button>)}
+        {files.map(file => <button key={file.path} title={file.path} className={`file-row ${selected === file.path ? 'selected' : ''}`} onClick={() => { setLinkedLocation(null); setRaw(false); if (file.is_dir) setDirectory(file.path); else { setSelected(file.path); setTreeOpen(false) } }}><span>{file.is_dir ? '▱' : /\.ipynb$/i.test(file.path) ? '[ ]' : /\.md$/i.test(file.path) ? 'M↓' : '≡'}</span><span>{file.path.split('/').pop()}</span></button>)}
         {!loading && !files.length && <p className="muted small padded">{t("В этой папке нет доступных файлов.")}</p>}
       </aside>
       <section className="file-document">

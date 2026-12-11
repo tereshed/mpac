@@ -48,6 +48,20 @@ export function pythonNotebook(book: Notebook): boolean {
   return !isObject(kernelspec) || !kernelspec.name || /python/i.test(String(kernelspec.name))
 }
 
+type CellKey = Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'ctrlKey' | 'metaKey' | 'altKey' | 'isComposing' | 'keyCode'>
+
+export function notebookEnterAction(event: CellKey) {
+  if (event.isComposing || event.keyCode === 229 || event.altKey) return null
+  if (event.key !== 'Enter' && event.code !== 'Enter' && event.code !== 'NumpadEnter') return null
+  if (event.shiftKey) return 'advance'
+  return event.ctrlKey || event.metaKey ? 'stay' : null
+}
+
+export function executionIndices(cells: Cell[], target: number | 'all'): number[] {
+  if (target !== 'all') return cells[target]?.cell_type === 'code' ? [target] : []
+  return cells.flatMap((cell, index) => cell.cell_type === 'code' ? [index] : [])
+}
+
 export function withSource(cell: Cell, text: string): Cell {
   const source = Array.isArray(cell.source) ? text.match(/[^\n]*\n|[^\n]+$/g) || [] : text
   return { ...cell, source }

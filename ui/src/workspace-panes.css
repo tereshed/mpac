@@ -1,0 +1,28 @@
+.workspace-panes { display:contents }
+.workspace-panes.split-view { display:grid; flex:1; min-height:0; min-width:0; overflow:hidden; grid-template-rows:minmax(0, 1fr) }
+.workspace-divider { cursor:col-resize; touch-action:none; user-select:none; background:#1b2530; display:grid; place-items:center }
+.workspace-divider::before { content:""; width:2px; height:36px; border-radius:2px; background:#586b80 }
+.workspace-divider:is(:hover, :focus-visible, :active) { outline:none; background:#304351 }
+.workspace-divider:is(:hover, :focus-visible, :active)::before { background:var(--green) }
+.split-view .files-layout { container-type:inline-size }
+.split-view .files-comments-tools { align-items:center; flex-wrap:wrap; padding:6px 10px }
+.split-view .tree-toggle { margin-right:auto }
+.split-view .file-tree { width:clamp(128px, 25%, 196px) }
+.split-view .document-heading { padding:8px 12px; min-height:40px; gap:8px; flex-wrap:wrap }
+.split-view .document-heading>.mono { flex:1 1 110px; min-width:0 }
+.split-view .files-with-comments { flex-wrap:wrap; align-content:stretch; overflow:auto }
+.split-view .files-with-comments>.review-comments-panel { max-width:none; width:100%; max-height:35%; border-top:1px solid var(--line) }
+.split-view .files-with-comments>.file-document { height:65%; overflow:hidden }
+.split-view .files-with-comments>.file-tree { max-height:65% }
+.split-view .nb-toolbar,.split-view .nb-state { padding:6px 10px; gap:5px }
+.split-view .nb-content { min-width:0 }
+.split-view .nb-state span:last-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+@container (max-width: 560px) {
+  .split-view .files-body { position:relative }
+  .split-view .file-tree { position:absolute; inset:0 auto 0 0; width:min(85%, 280px); z-index:3; box-shadow:6px 0 20px #0005 }
+  .split-view .files-body:not(.has-document) .file-tree { width:100%; max-height:none }
+  .split-view .nb-cell { grid-template-columns:34px minmax(0,1fr) 26px }
+  .split-view .nb-content textarea { font-size:12px; padding:8px }
+  .split-view .nb-state span:first-child { flex-basis:100% }
+  .split-view .file-document>article.markdown { padding:14px }
+}
