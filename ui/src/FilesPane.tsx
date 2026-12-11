@@ -1,6 +1,6 @@
 import { CodeText } from './CodeText'
 import { t } from './i18n.ts'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { api, errorMessage, query } from './api'
@@ -34,7 +34,7 @@ export function RootSelect({ project, root, onChange, disabled = false }: { proj
   return <label className="root-select"><span>{t("Папка")}</span><select disabled={disabled} value={root.id} onChange={e => onChange(e.target.value)} aria-label={t("Папка проекта")}>{project.roots.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
 }
 
-export default function FilesPane({ onSelection, split, notebooksAvailable, fileDrafts, token, project, root, onRoot, branchesAvailable = false, externalToolbar = false, repositoryRevision = 0, repositoryBusy = false, commentsAvailable = false, sessions = [], onLaunchForReview, onOpenSession, requestedFile, onFileOpened }: { onSelection: (file: DocumentFile | null) => void; split: boolean; notebooksAvailable: boolean; fileDrafts: Map<string, NotebookDraft>; token: string; project: Project; root: Root; onRoot: (id: string) => void; branchesAvailable?: boolean; externalToolbar?: boolean; repositoryRevision?: number; repositoryBusy?: boolean; commentsAvailable?: boolean; sessions?: Session[]; onLaunchForReview?: LaunchForReview; onOpenSession?: (session: Session) => void; requestedFile?: FileOpenRequest | null; onFileOpened?: (requestId: string) => void }) {
+export default function FilesPane({ openFileButton, onSelection, split, notebooksAvailable, fileDrafts, token, project, root, onRoot, branchesAvailable = false, externalToolbar = false, repositoryRevision = 0, repositoryBusy = false, commentsAvailable = false, sessions = [], onLaunchForReview, onOpenSession, requestedFile, onFileOpened }: { openFileButton: ReactNode; onSelection: (file: DocumentFile | null) => void; split: boolean; notebooksAvailable: boolean; fileDrafts: Map<string, NotebookDraft>; token: string; project: Project; root: Root; onRoot: (id: string) => void; branchesAvailable?: boolean; externalToolbar?: boolean; repositoryRevision?: number; repositoryBusy?: boolean; commentsAvailable?: boolean; sessions?: Session[]; onLaunchForReview?: LaunchForReview; onOpenSession?: (session: Session) => void; requestedFile?: FileOpenRequest | null; onFileOpened?: (requestId: string) => void }) {
   const [directory, setDirectory] = useState('')
   const [files, setFiles] = useState<FileEntry[]>([])
   const [selection, setSelected] = useState<string | null>(null)
@@ -150,9 +150,10 @@ export default function FilesPane({ onSelection, split, notebooksAvailable, file
   const structuredSource = commentsAvailable && sourceLines && (!location?.line || sourceWindow.found)
   return <div className="files-layout">
     {!externalToolbar && <div className={`panel-toolbar files-toolbar ${branchesAvailable ? 'with-branches' : ''}`}><RootSelect project={project} root={root} onChange={onRoot} disabled={branchSwitching} />{branchesAvailable && <BranchSelect key={context} token={token} projectId={project.id} rootId={root.id} revision={revision} onBeforeSwitch={() => { invalidateReads(); resetView(); setLoading(true); setBranchSwitching(true) }} onAfterSwitch={() => { invalidateReads(); resetView(); setLoading(true); setBranchSwitching(false); setRevision(value => value + 1) }} onExternalChange={() => { invalidateReads(); resetView(); setLoading(true); setRevision(value => value + 1) }} />}<span className="path-hint" title={root.path}>{root.path}</span><button className="icon-button" disabled={branchSwitching} onClick={() => { invalidateReads(); setLoading(true); setRevision(value => value + 1) }} title={branchesAvailable ? t("Обновить файлы и ветки") : t("Обновить файлы")} aria-label={branchesAvailable ? t("Обновить файлы и ветки") : t("Обновить файлы")}>↻</button></div>}
-    {(commentsAvailable || (split && selected)) && <div className="files-comments-tools">
+    {(openFileButton || commentsAvailable || (split && selected)) && <div className="files-comments-tools">
       {split && selected && <button type="button" className="button secondary compact tree-toggle" aria-expanded={showTree}
         onClick={() => setTreeOpen(value => !value)}>{showTree ? t('Скрыть список файлов') : t('Показать список файлов')}</button>}
+      {openFileButton}
       {commentsAvailable && <><button type="button" className="button secondary compact" aria-pressed={showComments} onClick={() => setShowComments(value => !value)}>{showComments ? t("Скрыть комментарии") : t("Комментарии")}</button>{selected && markdown && !raw && <button type="button" className="button secondary compact" onClick={() => { setRaw(true); setShowComments(true) }}>{t("Комментировать исходник")}</button>}</>}
     </div>}
     {branchSwitching && <div className="files-branch-switching" role="status">{t("Переключаем ветку. Список файлов и открытый документ обновятся после завершения.")}</div>}

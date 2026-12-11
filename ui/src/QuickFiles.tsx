@@ -19,14 +19,16 @@ function savedFiles(): string[] {
   } catch { return [] }
 }
 
-export default function QuickFiles({ token, projects, projectId, folder, onOpen, disabled }: {
+export type PickerState = 'closed' | 'picking' | 'busy'
+
+export default function QuickFiles({ token, projects, projectId, folder, onOpen, disabled, picker, setPicker }: {
+  picker: PickerState; setPicker: (state: PickerState) => void
   token: string; projects: Project[]; projectId?: string; folder: string
   onOpen: (file: DocumentFile) => void; disabled: boolean
 }) {
   const { jobs, entries } = useNotebookJobs()
   const [pins, setPins] = useState(savedFiles)
-  const [picking, setPicking] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const busy = picker === 'busy'
   const [error, setError] = useState('')
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
@@ -35,16 +37,16 @@ export default function QuickFiles({ token, projects, projectId, folder, onOpen,
       if (disabled || busy || event.repeat || !event.metaKey || event.shiftKey || event.altKey || event.code !== 'KeyO') return
       if (document.querySelector('[role="dialog"]')) return
       event.preventDefault()
-      setPicking(true)
+      setPicker('picking')
     }
     window.addEventListener('keydown', open, true)
     return () => window.removeEventListener('keydown', open, true)
-  }, [busy, disabled])
+  }, [busy, disabled, setPicker])
 
   const persist = (paths: string[]) => { setPins(paths); savePreference(key, JSON.stringify(paths)) }
   const open = async (path: string, pin = false) => {
     if (busy || disabled) return
-    setError(''); setBusy(true); setPicking(false)
+    setError(''); setPicker('busy')
     try {
       const file = entries.find(entry => absoluteFile(entry.file, projects) === path)?.file
         ?? projectFile(path, projects, projectId)
@@ -53,12 +55,12 @@ export default function QuickFiles({ token, projects, projectId, folder, onOpen,
       if (pin && !pins.includes(path)) persist([path, ...pins])
       onOpen(file)
     } catch (e) { setError(errorMessage(e)) }
-    finally { setBusy(false) }
+    finally { if (mounted.current) setPicker('closed') }
   }
   const items = entries.map(job => ({ job, path: absoluteFile(job.file, projects) }))
   const other = pins.filter(p => !items.some(item => item.path === p))
   return <section className="quick-files" aria-label={t('Быстрый доступ к файлам')}>
-    <button className="quick-add" type="button" disabled={busy || disabled} onClick={() => setPicking(true)}
+    <button className="quick-add" type="button" disabled={busy || disabled} onClick={() => setPicker('picking')}
       aria-keyshortcuts="Meta+O"><span aria-hidden="true">＋</span>{t('Открыть файл')}<kbd>⌘O</kbd></button>
     {error && <div role="alert" className="inline-error">{error}</div>}
     {(!!items.length || !!other.length) && <div className="quick-list">
@@ -84,7 +86,7 @@ export default function QuickFiles({ token, projects, projectId, folder, onOpen,
           onClick={() => persist(pins.filter(p => p !== path))}>×</button>
       </div>)}
     </div>}
-    {picking && createPortal(<EnvFilePicker mode="open" token={token} initialPath={folder}
-      onClose={() => setPicking(false)} onSelect={path => void open(path, true)} />, document.body)}
+    {picker === 'picking' && createPortal(<EnvFilePicker mode="open" token={token} initialPath={folder}
+      onClose={() => setPicker('closed')} onSelect={path => void open(path, true)} />, document.body)}
   </section>
 }

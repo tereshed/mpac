@@ -4,6 +4,7 @@ export interface Cell {
   id?: string
   cell_type: 'code' | 'markdown' | 'raw'
   metadata: ObjectMap
+  attachments?: ObjectMap
   source: Lines
   outputs?: ObjectMap[]
   execution_count?: number | null
@@ -51,8 +52,9 @@ export function pythonNotebook(book: Notebook): boolean {
 type CellKey = Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'ctrlKey' | 'metaKey' | 'altKey' | 'isComposing' | 'keyCode'>
 
 export function notebookEnterAction(event: CellKey) {
-  if (event.isComposing || event.keyCode === 229 || event.altKey) return null
+  if (event.isComposing || event.keyCode === 229) return null
   if (event.key !== 'Enter' && event.code !== 'Enter' && event.code !== 'NumpadEnter') return null
+  if (event.altKey) return event.shiftKey || event.ctrlKey || event.metaKey ? null : 'insert'
   if (event.shiftKey) return 'advance'
   return event.ctrlKey || event.metaKey ? 'stay' : null
 }

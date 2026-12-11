@@ -14,7 +14,7 @@ import type { LaunchDefaults, LaunchEnvironmentDefault, Project, Session, State 
 import TerminalPane from './TerminalPane'
 import FilesPane from './FilesPane'
 import StandaloneFile from './StandaloneFile'
-import QuickFiles from './QuickFiles'
+import QuickFiles, { type PickerState } from './QuickFiles'
 import { NotebookContext } from './NotebookContext'
 import { NotebookJobs, documentKey } from './notebook-jobs.ts'
 import type { DocumentFile } from './notebook-jobs.ts'
@@ -125,6 +125,7 @@ export default function App() {
   const [modalProject, setModalProject] = useState<Project | null>(null)
   const [defaultsProject, setDefaultsProject] = useState<Project | undefined>(undefined)
   const [reviewLaunch, setReviewLaunch] = useState<ReviewLaunch | null>(null)
+  const [picker, setPicker] = useState<PickerState>('closed')
   const [direct, setDirect] = useState<DocumentFile | null>(null)
   const sessionFiles = useMemo(() => new Map<string, DocumentFile>(), [authEpoch])
   const [requestedFile, setRequestedFile] = useState<FileOpenRequest | null>(null)
@@ -150,6 +151,7 @@ export default function App() {
   const [, tick] = useState(0)
   useEffect(() => { if (!isMobile) { setMobileSheet(null); setShowProjects(false) } }, [isMobile])
   useEffect(() => { setMobileSheet(null); setShowProjects(false); setWorkspaceToolsOpen(false); setDirect(null) }, [authEpoch])
+  useEffect(() => { setPicker('closed') }, [authEpoch, desktopRail])
   useEffect(() => { if (modal || reviewLaunch || showProjects) setMobileSheet(null) }, [modal, reviewLaunch, showProjects])
 
   useEffect(() => {
@@ -433,11 +435,20 @@ export default function App() {
 
   if (!token || needsAuth) return <Login token={token} initialError={authError} onConnect={connect} />
 
+  const openFileButton = desktopRail && localFiles && (
+    <button type="button" className="button secondary compact" disabled={repositoryBusy || picker !== 'closed'}
+      title={t('Открыть файл') + ' (⌘O)'} aria-haspopup="dialog" onClick={() => setPicker('picking')}>
+      <span aria-hidden="true">＋</span>{t('Открыть файл')}
+    </button>
+  )
+  const pickerFolder = tab === 'files' ? (standalone?.root ?? fileRoot?.path) : root?.path
+
   return <NotebookContext.Provider value={jobs}><div className={`app-shell session-workspace ${isMobile ? 'mobile-workspace' : ''} ${isTablet ? 'tablet-workspace' : ''} ${isTablet && tabletProjectsOpen ? 'tablet-projects-open' : ''} ${mobileViewport.keyboardOpen ? 'mobile-keyboard' : ''}`} style={isMobile || mobileClient() ? { '--mobile-viewport-height': `${mobileViewport.height}px`, '--mobile-viewport-top': `${mobileViewport.top}px`, '--mobile-viewport-bottom': `${mobileViewport.bottom}px`, '--mobile-dock-height': `${mobileDockHeight}px` } as CSSProperties : undefined}>
     <aside id="workspace-projects" className={`project-rail ${showProjects ? 'mobile-open' : ''} ${desktopRail ? 'compact-desktop-rail' : ''}`} inert={isMobile && !!mobileSheet}>
       <a className="brand" href="/" onClick={e => e.preventDefault()} aria-label="MPAC"><div className="brand-symbol">m<span>·</span></div><div><strong>MPAC</strong><span>{t("Рабочее место агентов")}</span></div></a>
       {desktopRail && localFiles && <QuickFiles key={authEpoch} token={token} projects={state.projects}
-        folder={root?.path ?? ''} projectId={project?.id} onOpen={file => showFile(file)} disabled={repositoryBusy} />}
+        folder={pickerFolder ?? ''} projectId={project?.id} onOpen={file => showFile(file)} disabled={repositoryBusy}
+        picker={picker} setPicker={setPicker} />}
       <div className="rail-heading"><span>{t("ПРОЕКТЫ")}</span><button className="icon-button" aria-label={t("Добавить проект")} title={t("Добавить проект")} onClick={() => openProjectEditor()}>+</button></div>
       <div className="rail-session-controls">
         <div className="session-view-toggle" role="group" aria-label={t("Вид сессий")}>
@@ -487,9 +498,9 @@ export default function App() {
             <button type="button" className="icon-button" aria-label={t('Скрыть предупреждение о папках')} onClick={() => dismissMismatch(mismatchKey)}>×</button></div>}
           <WorkspacePanes key="workspace" split={split}>
           <div className={`tab-content ${terminalVisible ? '' : 'hidden'}`}>{selectedSession ? <>{selectedSession.error && <div className="inline-error">{t(selectedSession.error)}</div>}<TerminalPane token={token} session={selectedSession} voice={voice} compact={isMobile} autoFocus={!isMobile} visible={terminalVisible && !modal && !reviewLaunch && !mobileSheet && !(isMobile && showProjects) && !repositoryDialogOpen && !workspaceToolsOpen && !phoneDialog} attachmentsAvailable={state.capabilities?.session_attachments === true} streamingAvailable={state.capabilities?.terminal_stream === true} answersAvailable={state.capabilities?.agent_answers === true} resizeAvailable={state.capabilities?.terminal_resize !== false} claimStartupQueries={claimStartupQueries} onOpenFile={openTerminalFile} onMarkActivityRead={markActivityRead} /></> : <div className="empty-state welcome"><div className="welcome-graphic"><span>⌘</span><i /><span>▰</span></div><span className="eyebrow">{t("РАБОТА НАЧИНАЕТСЯ ЗДЕСЬ")}</span><h2>{t("Дайте каждой задаче свою сессию")}</h2><p>{t("Запускайте CLI внутри проекта, следите за выводом")}<br className="desktop-break" />{' '}{t("и возвращайтесь к работе из одного окна.")}</p><button className="button primary" onClick={openLaunch}>{project ? t("Попробовать демо →") : t("Добавить первый проект →")}</button><div className="welcome-features"><span>{t("◉ Локальный запуск")}</span><span>M↓ Markdown</span><span>{t("⑂ Ревью изменений")}</span></div></div>}</div>
-          <>{tab === 'files' && standalone && <div className="tab-content"><StandaloneFile key={documentKey(standalone)}
+          <>{tab === 'files' && standalone && <div className="tab-content"><StandaloneFile key={documentKey(standalone)} openFileButton={openFileButton}
             token={token} file={standalone} drafts={fileDrafts} close={() => { rememberFile(null); setDirect(null); if (!project) setTab('terminal') }} /></div>}
-          {tab === 'files' && !standalone && fileProject && fileRoot && <div className="tab-content"><FilesPane onSelection={rememberFile} split={split} notebooksAvailable={window.location.protocol === 'mpac:'} fileDrafts={fileDrafts} key={`${authEpoch}:${fileProject.id}:${fileRoot.id}`} token={token} project={fileProject} root={fileRoot} onRoot={setRootId} branchesAvailable={state.capabilities?.git_branches === true} externalToolbar={sharedRepositoryAvailable} repositoryRevision={repositoryRevision} repositoryBusy={repositoryBusy} commentsAvailable={commentsAvailable && !direct} sessions={sessions} onLaunchForReview={openLaunchForReview} onOpenSession={chooseSession} requestedFile={requestedFile?.epoch === authEpoch && requestedFile.projectId === fileProject.id ? requestedFile : null} onFileOpened={requestId => setRequestedFile(previous => previous?.requestId === requestId ? null : previous)} /></div>}
+          {tab === 'files' && !standalone && fileProject && fileRoot && <div className="tab-content"><FilesPane openFileButton={openFileButton} onSelection={rememberFile} split={split} notebooksAvailable={window.location.protocol === 'mpac:'} fileDrafts={fileDrafts} key={`${authEpoch}:${fileProject.id}:${fileRoot.id}`} token={token} project={fileProject} root={fileRoot} onRoot={setRootId} branchesAvailable={state.capabilities?.git_branches === true} externalToolbar={sharedRepositoryAvailable} repositoryRevision={repositoryRevision} repositoryBusy={repositoryBusy} commentsAvailable={commentsAvailable && !direct} sessions={sessions} onLaunchForReview={openLaunchForReview} onOpenSession={chooseSession} requestedFile={requestedFile?.epoch === authEpoch && requestedFile.projectId === fileProject.id ? requestedFile : null} onFileOpened={requestId => setRequestedFile(previous => previous?.requestId === requestId ? null : previous)} /></div>}
           </>
           </WorkspacePanes>
           {tab === 'review' && project && root && <div className="tab-content"><ReviewPane key={`${authEpoch}:${project.id}:${root.id}`} token={token} project={project} root={root} session={selectedSession} onRoot={setRootId} externalToolbar={sharedRepositoryAvailable} repositoryRevision={repositoryRevision} repositoryBusy={repositoryBusy} commentsAvailable={commentsAvailable} sessions={sessions} onLaunchForReview={openLaunchForReview} onOpenSession={chooseSession} onSent={() => { setActionNotice(t("Черновик вставлен в терминал. Проверьте текст и нажмите Enter.")); setTab('terminal'); refreshSafely() }} /></div>}

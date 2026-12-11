@@ -9,6 +9,8 @@ import { CodeInput } from './CodeText'
 import KernelPicker, { kernelPreference } from './KernelPicker'
 import { readPreference } from './session-management'
 import { useNotebookJobs } from './NotebookContext'
+import { cellCommand, changeCells, type CellAction, type Removed } from './notebook-commands.ts'
+import { NotebookHelp, NotebookTools } from './NotebookTools'
 import './notebook.css'
 
 interface Props {
@@ -115,58 +117,94 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
     } catch (e) { setError(errorMessage(e)) }
     finally { setSaving(false) }
   }
-  // Wait for React to commit new cells and rendered Markdown before focusing.
-  // Never send the next Enter to an edit or delete button.
-  const [focusIndex, focus] = useState<number | null>(null)
+  const [selected, select] = useState(0)
+  const [clipboard, copy] = useState<Cell>()
+  const [removed, setRemoved] = useState<Removed[]>([])
+  const [help, setHelp] = useState(false)
+  const firstD = useRef<number | null>(null)
+  const [target, focus] = useState<{ index: number; edit?: boolean }>()
+  const active = Math.min(selected, Math.max(0, (book?.cells.length ?? 0) - 1))
+  const current = book?.cells[active]
+
+  // Wait for inserted cells and rendered Markdown before restoring keyboard focus.
   useLayoutEffect(() => {
-    if (focusIndex === null) return
-    const element = list.current?.children[focusIndex]
+    if (!target) return
+    const element = list.current?.children[target.index]
     if (element instanceof HTMLElement) {
-      const control = element.querySelector('textarea') ?? element
+      const control = target.edit ? element.querySelector('textarea') ?? element : element
       control.focus({ preventScroll: true })
       element.scrollIntoView({ block: 'nearest' })
     }
-    focus(null)
-  }, [focusIndex])
-  const advanceFrom = (index: number, cells: Cell[]) => {
-    if (index === cells.length - 1) update([...cells, newCell('code')])
-    focus(index + 1)
+    focus(undefined)
+  }, [target])
+
+  const apply = (action: CellAction, index = active) => {
+    if (busy || !book) return
+    const cell = book.cells[index]
+    if (action === 'code' && cell?.attachments && !window.confirm(t('Преобразовать в код и удалить вложения из ячейки?'))) return
+    const next = changeCells(book.cells, index, action, clipboard, removed.at(-1))
+    if (!next) return
+    if (action === 'copy' || action === 'cut') copy(cell)
+    if (action === 'cut' || action === 'delete') setRemoved([...removed.slice(-19), { cell, index }])
+    if (action === 'restore') setRemoved(removed.slice(0, -1))
+    if (next.cells !== book.cells) update(next.cells)
+    setMarkdownEdit(null)
+    focus({ index: next.index })
   }
-  const run = async (target: number | 'all', advance = false) => {
-    if (busy || !book || !base || !valid) return
+  const add = (kind: 'code' | 'markdown', index: number, cells: Cell[]) => {
+    const next = [...cells]
+    next.splice(index, 0, newCell(kind))
+    update(next)
+    setMarkdownEdit(kind === 'markdown' ? index : null)
+    focus({ index, edit: true })
+  }
+  const advanceFrom = (index: number, cells: Cell[], insert: boolean) => {
+    if (insert || index === cells.length - 1) add('code', index + 1, cells)
+    else focus({ index: index + 1, edit: true })
+  }
+  const run = async (target: number | 'all', mode: 'advance' | 'stay' | 'insert' = 'stay') => {
+    if (busy || !book || !base) return
+    if (target !== 'all' && book.cells[target]?.cell_type !== 'code') {
+      setMarkdownEdit(null)
+      if (mode === 'stay') focus({ index: target })
+      else advanceFrom(target, book.cells, mode === 'insert')
+      return
+    }
+    if (!valid) return
     setError(''); setSaved(false)
     const result = await jobs.run(file, environment, base, book, target)
     if (!result || !list.current) return
     const element = list.current.children[result.index]
     if (result.failed) element?.scrollIntoView({ block: 'nearest' })
-    else if (advance && element?.contains(document.activeElement)) advanceFrom(result.index, result.cells)
+    else if (mode !== 'stay' && element?.contains(document.activeElement)) {
+      advanceFrom(result.index, result.cells, mode === 'insert')
+    }
   }
 
-  const add = (kind: 'code' | 'markdown') => {
-    if (!book) return
-    update([...book.cells, newCell(kind)])
-    setMarkdownEdit(kind === 'markdown' ? book.cells.length : null)
-    focus(book.cells.length)
-  }
   const hasCode = book?.cells.some(cell => cell.cell_type === 'code')
   return <section className="notebook" onKeyDown={e => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save() }
+    if (e.currentTarget.contains(e.target as Node) && (e.metaKey || e.ctrlKey) && (e.code === 'KeyS' || e.key.toLowerCase() === 's')) { e.preventDefault(); void save() }
   }}>
+    {help && <NotebookHelp close={() => setHelp(false)} />}
     {book && <div className="nb-toolbar" onKeyDown={e => {
       // Modified Enter is reserved for cells, even when Run all has focus.
       if (notebookEnterAction(e.nativeEvent)) { e.preventDefault(); e.stopPropagation() }
     }}>
+      <button className="button primary compact" disabled={busy || !current || (current.cell_type === 'code' && !valid)}
+        title={t('Выполнить без перехода') + ' (⌘/Ctrl+Enter)'} onClick={() => { focus({ index: active }); void run(active) }}>▶ {t('Выполнить ячейку')}</button>
       {running !== null ? <button className="button secondary compact nb-stop" onClick={reset}>■ {t('Остановить ядро')}</button>
-        : <button className="button primary compact" disabled={busy || !valid || !hasCode} onClick={() => void run('all')}>▶ {t('Выполнить все')}</button>}
-      <button className="button secondary compact" disabled={busy} onClick={() => add('code')}>+ {t('Код')}</button>
-      <button className="button secondary compact" disabled={busy} onClick={() => add('markdown')}>+ Markdown</button>
+        : <button className="button secondary compact" disabled={busy || !valid || !hasCode} onClick={() => void run('all')}>▶ {t('Выполнить все')}</button>}
+      <button className="button secondary compact" disabled={busy} title={t('Код') + ' (B)'} onClick={() => add('code', current ? active + 1 : 0, book.cells)}>+ {t('Код')}</button>
+      <button className="button secondary compact" disabled={busy} onClick={() => add('markdown', current ? active + 1 : 0, book.cells)}>+ Markdown</button>
+      <NotebookTools cell={current} first={active === 0} last={active >= book.cells.length - 1}
+        busy={busy} canPaste={!!clipboard} canRestore={!!removed.length} apply={apply} />
       <button className="button secondary compact" disabled={busy || !dirty} onClick={() => void save()}>{t('Сохранить файл')}{dirty ? ' •' : ''}</button>
       {python && running === null && <button className="button secondary compact" onClick={reset}>■ {t('Остановить ядро')}</button>}
       <KernelPicker token={token} file={file} disabled={busy} active={!!python} prefix={environment} missing={missing}
         onChange={value => { reset(); setEnvironment(value) }} />
       {dirty && <button className="nb-link" disabled={busy} onClick={() => {
         if (window.confirm(t('Сбросить черновик и открыть текущую версию файла?'))) {
-          setMarkdownEdit(null); setReload(v => v + 1)
+          setMarkdownEdit(null); setRemoved([]); select(0); setReload(v => v + 1)
         }
       }}>{t('Сбросить черновик')}</button>}
     </div>}
@@ -179,37 +217,68 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
         <span>{!valid ? t('Выполнение доступно только для Python') : running !== null ? t('Выполняется ячейка {p0}', { p0: running + 1 }) :
           python ? '● ' + python : t('Запускайте только доверенный код. Он выполняется на этом Mac.')}</span>
         {saved && <span>{t('Файл сохранён')}</span>}
-        <span>Shift+Enter · {t('Выполнить ячейку')}</span>
+        {current && <span>{t('Ячейка {p0}', { p0: active + 1 })} / {book.cells.length}</span>}
+        <button type="button" className="nb-help" onClick={() => setHelp(true)} aria-haspopup="dialog"
+          title={t('Горячие клавиши ноутбука') + ' (H)'}>⌨ {t('Сочетания клавиш')}</button>
       </div>
-      <div className="nb-list" ref={list}>
+      <div className="nb-list" ref={list} onBlur={() => { firstD.current = null }}
+        onKeyDown={e => {
+          const el = e.target as HTMLElement
+          const group = el.closest<HTMLElement>('.nb-cell')
+          if (!group || e.nativeEvent.isComposing || e.keyCode === 229) return
+          const i = Number(group.dataset.index)
+          const pending = firstD.current !== null && e.timeStamp - firstD.current < 600
+          firstD.current = null
+          const mode = notebookEnterAction(e.nativeEvent)
+          if (mode) {
+            e.preventDefault(); e.stopPropagation()
+            if (!e.repeat && book.cells[i]) void run(i, mode)
+            return
+          }
+          if (e.key === 'Escape') {
+            e.preventDefault(); e.stopPropagation()
+            group.focus({ preventScroll: true })
+            return
+          }
+          if (el !== group) return
+          const command = cellCommand(e.nativeEvent, pending)
+          if (!command) return
+          e.preventDefault(); e.stopPropagation()
+          if (e.repeat && command !== 'prev' && command !== 'next') return
+          if (command === 'help') { setHelp(true); return }
+          if (busy) return
+          if (command === 'firstD') { firstD.current = e.timeStamp; return }
+          if (command === 'edit') {
+            if (!book.cells.length) add('code', 0, [])
+            else {
+              setMarkdownEdit(book.cells[i].cell_type === 'markdown' ? i : null)
+              focus({ index: i, edit: true })
+            }
+            return
+          }
+          apply(command, i)
+        }}>
+        {!book.cells.length && <div className="nb-cell" data-index={0} tabIndex={0}>
+          <button className="nb-empty" disabled={busy} onClick={() => add('code', 0, [])}>+ {t('Код')}</button>
+        </div>}
         {book.cells.map((cell, i) => {
           const isCode = cell.cell_type === 'code'
           const markdown = cell.cell_type === 'markdown'
           const source = lines(cell.source)
-          return <div key={cell.id || i} className={'nb-cell' + (running === i ? ' nb-running' : '')}
-            role="group" aria-label={t('Ячейка {p0}', { p0: i + 1 })} tabIndex={markdown && markdownEdit !== i ? 0 : -1}
+          return <div key={cell.id || i} data-index={i} className={'nb-cell' + (running === i ? ' nb-running' : '') + (active === i ? ' nb-active' : '')}
+            role="group" aria-label={t('Ячейка {p0}', { p0: i + 1 })} tabIndex={active === i ? 0 : -1}
+            onFocus={() => select(i)}
             onClick={e => {
               if (e.target instanceof Element && !e.target.closest('textarea,button')) e.currentTarget.focus({ preventScroll: true })
-            }}
-            onKeyDown={e => {
-              const action = notebookEnterAction(e.nativeEvent)
-              if (!action) return
-              e.preventDefault()
-              e.stopPropagation()
-              if (busy || e.repeat) return
-              if (isCode) { void run(i, action === 'advance'); return }
-              if (markdown) setMarkdownEdit(null)
-              if (action === 'advance') advanceFrom(i, book.cells)
-              else focus(i)
             }}>
             <div className="nb-gutter">
               {isCode ? <><button className="nb-play" disabled={busy || !valid} title={t('Выполнить ячейку') + ' (Shift+Enter)'} aria-keyshortcuts="Shift+Enter" aria-label={t('Выполнить ячейку')}
-                onClick={() => { focus(i); void run(i) }}>▶</button>
+                onClick={() => { focus({ index: i, edit: true }); void run(i) }}>▶</button>
                 <span>[{running === i ? '*' : cell.execution_count ?? ' '}]</span></> : <span>{markdown ? 'M↓' : 'Raw'}</span>}
             </div>
             <div className="nb-content">
               {markdown && markdownEdit !== i ?
-                <div className="markdown" onDoubleClick={() => { if (!busy) { setMarkdownEdit(i); focus(i) } }}>
+                <div className="markdown" onDoubleClick={() => { if (!busy) { setMarkdownEdit(i); focus({ index: i, edit: true }) } }}>
                   <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{ img: ({alt}) => <span>{alt}</span>, a: ({children}) => <span>{children}</span> }}>{source}</ReactMarkdown>
                 </div> :
                 <CodeInput path={isCode && valid ? 'cell.py' : ''} aria-label={t('Ячейка {p0}', { p0: i + 1 })} value={source} spellCheck={false} autoCorrect="off" autoCapitalize="off"
@@ -227,10 +296,10 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
               {isCode && !!cell.outputs?.length && <div className="nb-output"><Output cell={cell} /></div>}
             </div>
             <div className="nb-tools">
-              {markdown && <button disabled={busy} title={t('Редактировать Markdown')} onClick={() => { setMarkdownEdit(markdownEdit === i ? null : i); focus(i) }}>{markdownEdit === i ? '✓' : '✎'}</button>}
+              {markdown && <button disabled={busy} title={t('Редактировать Markdown')} onClick={() => { setMarkdownEdit(markdownEdit === i ? null : i); focus({ index: i, edit: true }) }}>{markdownEdit === i ? '✓' : '✎'}</button>}
               {isCode && !!cell.outputs?.length && <button disabled={busy} title={t('Очистить вывод')} onClick={() => update(book.cells.map((c, j) => i === j ? { ...c, outputs: [], execution_count: null } : c))}>⌫</button>}
               <button disabled={busy} title={t('Удалить ячейку')} onClick={() => {
-                if (window.confirm(t('Удалить ячейку?'))) { setMarkdownEdit(null); update(book.cells.filter((_, j) => i !== j)) }
+                if (window.confirm(t('Удалить ячейку?'))) apply('delete', i)
               }}>×</button>
             </div>
           </div>

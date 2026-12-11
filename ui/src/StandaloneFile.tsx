@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { api, errorMessage } from './api'
 import { t } from './i18n.ts'
 import { CodeInput } from './CodeText'
@@ -10,7 +10,8 @@ import { absoluteFile } from './quick-files.ts'
 
 type Content = { content: string; revision?: string } | { image: { media_type: string; data_base64: string } }
 
-export default function StandaloneFile({ token, file, drafts, close }: {
+export default function StandaloneFile({ token, file, drafts, close, openFileButton }: {
+  openFileButton: ReactNode
   token: string; file: DocumentFile; drafts: Map<string, NotebookDraft>; close: () => void
 }) {
   const notebook = /\.ipynb$/i.test(file.path)
@@ -50,6 +51,7 @@ export default function StandaloneFile({ token, file, drafts, close }: {
         <span className="mono" title={fullPath}>{file.path}</span>
         <button type="button" className="icon-button document-close" aria-label={label} title={label} onClick={close}>×</button>
       </div>
+      {openFileButton}
       {!notebook && data && 'content' in data && data.revision &&
         <button className="button secondary compact" type="button" disabled={!draft || saving} onClick={() => void save()}>{t('Сохранить файл')}{draft && ' •'}</button>}
     </div>
