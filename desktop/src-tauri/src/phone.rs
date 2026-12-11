@@ -547,6 +547,8 @@ fn show_prompt(app: &tauri::AppHandle, admin: &url::Url, id: &str) -> Result<()>
     Ok(())
 }
 pub struct DesktopTransport {
+    #[cfg(target_os = "macos")]
+    pub notebook: crate::notebook::Notebook,
     pub client: NativeClient,
     pub data: PathBuf,
     pub phone: Arc<Phone>,
@@ -557,6 +559,10 @@ impl Transport for DesktopTransport {
         self.client.terminal_socket(id)
     }
     fn request(&self, method: &str, path: &str, body: &[u8]) -> Result<NativeResponse> {
+        #[cfg(target_os = "macos")]
+        if method == "POST" && path == "/api/native/notebook" {
+            return self.notebook.request(&self.client, body);
+        }
         if !path.starts_with("/api/native/phone/") {
             return self.client.request(method, path, body);
         }

@@ -15,6 +15,19 @@ a browser, a native macOS client, and companion apps for iPhone, iPad, and Andro
 - Connect a phone over HTTPS on your local network or a private Tailscale network.
   Approve each device on the host. Desktop MPAC prevents automatic idle sleep while it is running.
 
+## Python notebooks on macOS
+
+In the local desktop workspace, open a Jupyter v4 `.ipynb` in **Files**. Use
+**Run all**, the play button next to a cell, or **Shift+Enter** to run and advance.
+**Cmd+S** saves edits and outputs together. Opening a notebook never runs code.
+Only run trusted notebooks and environments. Code runs with your account's
+permissions in the notebook directory. Leaving the notebook stops its kernel.
+
+Use Python 3 with `ipykernel` and `jupyter_client` installed. You can also select
+a project environment at `.venv/bin/python`. MPAC supports files up to 16 MiB,
+text and PNG/JPEG output, and up to 4 MiB or 1,000 output messages per cell.
+Interactive input, HTML widgets and non-Python kernels are unsupported.
+
 ## Run locally
 
 Install Node.js 22+ and the Rust toolchain pinned in `rust-toolchain.toml`. Run this

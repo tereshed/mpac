@@ -7,12 +7,13 @@ import LanguageSwitcher from './LanguageSwitcher'
 import PhoneDialog, { desktopPhoneAvailable } from './PhoneDialog'
 import TelegramSendButton from './TelegramSendButton'
 import Modal from './Modal'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent } from 'react'
 import { ApiError, api, reconnectToDaemon, connectToDaemon, connectionErrorMessage, errorMessage, forgetRememberedToken, initialToken, isRunning, mobileReconnectMessage, rememberVerifiedToken } from './api'
 import type { LaunchDefaults, LaunchEnvironmentDefault, Project, Session, State } from './api'
 import TerminalPane from './TerminalPane'
 import FilesPane from './FilesPane'
+import type { NotebookDraft } from './notebook.ts'
 import ReviewPane from './ReviewPane'
 import ProjectEditor from './ProjectEditor'
 import ProjectRow from './ProjectRow'
@@ -77,6 +78,16 @@ export default function App() {
   const [repositoryDialogOpen, setRepositoryDialogOpen] = useState(false)
   const authGeneration = useRef(0)
   const [authEpoch, setAuthEpoch] = useState(0)
+  const fileDrafts = useMemo(() => new Map<string, NotebookDraft>(), [authEpoch])
+  useEffect(() => {
+    const guard = (event: BeforeUnloadEvent) => {
+      if (!fileDrafts.size) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  }, [fileDrafts])
   const [token, setToken] = useState(initialToken)
   const [needsAuth, setNeedsAuth] = useState(false)
   const [authError, setAuthError] = useState('')
@@ -412,7 +423,7 @@ export default function App() {
         <section className="main-panel">{sharedRepositoryAvailable && project && root && <RepositoryToolbar key={repositoryContext} token={token} project={project} root={root} onRoot={setRootId} revision={repositoryRevision} branchesAvailable={state.capabilities?.git_branches === true} commitsAvailable={state.capabilities?.git_commits === true} busy={repositoryBusy} onBeforeMutation={beforeRepositoryMutation} onAfterMutation={afterRepositoryMutation} onExternalChange={repositoryChanged} onDialogChange={setRepositoryDialogOpen} compact={isMobile} />}<div className="panel-tabs"><button className={tab === 'terminal' ? 'active' : ''} onClick={() => setTab('terminal')}><span>▰</span>{' '}{t("Терминал")}</button><button className={tab === 'files' ? 'active' : ''} onClick={() => setTab('files')}><span>▱</span>{' '}{t("Файлы")}</button><button className={tab === 'review' ? 'active' : ''} onClick={() => setTab('review')}><span>⑂</span>{' '}{t("Изменения")}</button><div className="panel-tabs-spacer" />{tab === 'terminal' && selectedSession && <span className="tab-session-name">{selectedSession.title}</span>}{tab === 'terminal' && selectedSession && sessionRenameAvailable && <button type="button" className="session-panel-rename" title={t("Изменить название сессии")} aria-label={t("Переименовать сессию {p0}", { p0: selectedSession.title })} onClick={() => openRenameSession(selectedSession)}>✎</button>}{tab === 'terminal' && selectedSession && sessionManagementAvailable && <button type="button" className="session-panel-delete" title={t("Удалить сессию из списка")} aria-label={t("Удалить сессию {p0}", { p0: selectedSession.title })} onClick={() => openDeleteSession(selectedSession)}>⌫</button>}{tab === 'terminal' && selectedSession && isRunning(selectedSession) && <button className="stop-button" aria-label={t("Остановить сессию")} disabled={stopping} onClick={stop}>{stopping ? '…' : '■'} <span>{t("Остановить")}</span></button>}</div>
           {sharedRepositoryAvailable && tab === 'terminal' && selectedSession && root && root.id !== selectedSession.root_id && <div className="notice">{t("Git-панель: {p0}. Терминал работает в папке {p1}.", {p0: root.name, p1: project?.roots.find(item => item.id === selectedSession.root_id)?.name || t("выбранной сессии")})}{' '}<button className="text-button" disabled={repositoryBusy || !project?.roots.some(item => item.id === selectedSession.root_id)} onClick={() => setRootId(selectedSession.root_id)}>{t("К папке сессии")}</button></div>}
           <div className={`tab-content ${tab === 'terminal' ? '' : 'hidden'}`}>{selectedSession ? <>{selectedSession.error && <div className="inline-error">{t(selectedSession.error)}</div>}<TerminalPane token={token} session={selectedSession} voice={voice} compact={isMobile} autoFocus={!isMobile} visible={tab === 'terminal' && !modal && !reviewLaunch && !mobileSheet && !(isMobile && showProjects) && !repositoryDialogOpen && !workspaceToolsOpen && !phoneDialog} attachmentsAvailable={state.capabilities?.session_attachments === true} streamingAvailable={state.capabilities?.terminal_stream === true} answersAvailable={state.capabilities?.agent_answers === true} resizeAvailable={state.capabilities?.terminal_resize !== false} claimStartupQueries={claimStartupQueries} onOpenFile={openTerminalFile} onMarkActivityRead={markActivityRead} /></> : <div className="empty-state welcome"><div className="welcome-graphic"><span>⌘</span><i /><span>▰</span></div><span className="eyebrow">{t("РАБОТА НАЧИНАЕТСЯ ЗДЕСЬ")}</span><h2>{t("Дайте каждой задаче свою сессию")}</h2><p>{t("Запускайте CLI внутри проекта, следите за выводом")}<br className="desktop-break" />{' '}{t("и возвращайтесь к работе из одного окна.")}</p><button className="button primary" onClick={openLaunch}>{project ? t("Попробовать демо →") : t("Добавить первый проект →")}</button><div className="welcome-features"><span>{t("◉ Локальный запуск")}</span><span>M↓ Markdown</span><span>{t("⑂ Ревью изменений")}</span></div></div>}</div>
-          {tab === 'files' && project && root && <div className="tab-content"><FilesPane key={`${authEpoch}:${project.id}:${root.id}`} token={token} project={project} root={root} onRoot={setRootId} branchesAvailable={state.capabilities?.git_branches === true} externalToolbar={sharedRepositoryAvailable} repositoryRevision={repositoryRevision} repositoryBusy={repositoryBusy} commentsAvailable={commentsAvailable} sessions={sessions} onLaunchForReview={openLaunchForReview} onOpenSession={chooseSession} requestedFile={requestedFile?.epoch === authEpoch && requestedFile.projectId === project.id ? requestedFile : null} onFileOpened={requestId => setRequestedFile(previous => previous?.requestId === requestId ? null : previous)} /></div>}
+          {tab === 'files' && project && root && <div className="tab-content"><FilesPane notebooksAvailable={window.location.protocol === 'mpac:'} fileDrafts={fileDrafts} key={`${authEpoch}:${project.id}:${root.id}`} token={token} project={project} root={root} onRoot={setRootId} branchesAvailable={state.capabilities?.git_branches === true} externalToolbar={sharedRepositoryAvailable} repositoryRevision={repositoryRevision} repositoryBusy={repositoryBusy} commentsAvailable={commentsAvailable} sessions={sessions} onLaunchForReview={openLaunchForReview} onOpenSession={chooseSession} requestedFile={requestedFile?.epoch === authEpoch && requestedFile.projectId === project.id ? requestedFile : null} onFileOpened={requestId => setRequestedFile(previous => previous?.requestId === requestId ? null : previous)} /></div>}
           {tab === 'review' && project && root && <div className="tab-content"><ReviewPane key={`${authEpoch}:${project.id}:${root.id}`} token={token} project={project} root={root} session={selectedSession} onRoot={setRootId} externalToolbar={sharedRepositoryAvailable} repositoryRevision={repositoryRevision} repositoryBusy={repositoryBusy} commentsAvailable={commentsAvailable} sessions={sessions} onLaunchForReview={openLaunchForReview} onOpenSession={chooseSession} onSent={() => { setActionNotice(t("Черновик вставлен в терминал. Проверьте текст и нажмите Enter.")); setTab('terminal'); refreshSafely() }} /></div>}
           {(tab === 'files' || tab === 'review') && !project && <div className="empty-state"><p>{t("Добавьте проект, чтобы читать файлы и смотреть изменения.")}</p></div>}
         </section>

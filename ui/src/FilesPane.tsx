@@ -4,6 +4,8 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { api, errorMessage, query } from './api'
 import type { FileEntry, Project, Root, Session } from './api'
+import NotebookEditor from './NotebookEditor'
+import type { NotebookDraft } from './notebook.ts'
 import BranchSelect from './BranchSelect'
 import type { LaunchForReview, SourceLines } from './review-types'
 import CommentableCode from './CommentableCode'
@@ -29,7 +31,7 @@ export function RootSelect({ project, root, onChange, disabled = false }: { proj
   return <label className="root-select"><span>{t("Папка")}</span><select disabled={disabled} value={root.id} onChange={e => onChange(e.target.value)} aria-label={t("Папка проекта")}>{project.roots.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
 }
 
-export default function FilesPane({ token, project, root, onRoot, branchesAvailable = false, externalToolbar = false, repositoryRevision = 0, repositoryBusy = false, commentsAvailable = false, sessions = [], onLaunchForReview, onOpenSession, requestedFile, onFileOpened }: { token: string; project: Project; root: Root; onRoot: (id: string) => void; branchesAvailable?: boolean; externalToolbar?: boolean; repositoryRevision?: number; repositoryBusy?: boolean; commentsAvailable?: boolean; sessions?: Session[]; onLaunchForReview?: LaunchForReview; onOpenSession?: (session: Session) => void; requestedFile?: FileOpenRequest | null; onFileOpened?: (requestId: string) => void }) {
+export default function FilesPane({ notebooksAvailable, fileDrafts, token, project, root, onRoot, branchesAvailable = false, externalToolbar = false, repositoryRevision = 0, repositoryBusy = false, commentsAvailable = false, sessions = [], onLaunchForReview, onOpenSession, requestedFile, onFileOpened }: { notebooksAvailable: boolean; fileDrafts: Map<string, NotebookDraft>; token: string; project: Project; root: Root; onRoot: (id: string) => void; branchesAvailable?: boolean; externalToolbar?: boolean; repositoryRevision?: number; repositoryBusy?: boolean; commentsAvailable?: boolean; sessions?: Session[]; onLaunchForReview?: LaunchForReview; onOpenSession?: (session: Session) => void; requestedFile?: FileOpenRequest | null; onFileOpened?: (requestId: string) => void }) {
   const [directory, setDirectory] = useState('')
   const [files, setFiles] = useState<FileEntry[]>([])
   const [selected, setSelected] = useState('')
@@ -43,6 +45,9 @@ export default function FilesPane({ token, project, root, onRoot, branchesAvaila
   const [showComments, setShowComments] = useState(false)
   const [commentsRevision, setCommentsRevision] = useState(0)
   const [linkedLocation, setLinkedLocation] = useState<FileOpenRequest | null>(null)
+  const notebook = notebooksAvailable && /\.ipynb$/i.test(selected)
+  const showNotebook = notebook && !raw
+  const draftKey = project.id + '\0' + root.id + '\0' + selected
   const readGeneration = useRef(0)
   const listingRequest = useRef<AbortController | null>(null)
   const documentRequest = useRef<AbortController | null>(null)
@@ -97,7 +102,7 @@ export default function FilesPane({ token, project, root, onRoot, branchesAvaila
   }, [token, root.id, project.id, directory, revision, branchSwitching, repositoryRevision, repositoryBusy])
 
   useEffect(() => {
-    if (!selected || branchSwitching || repositoryBusy) { setContent(null); setSourceLines(null); return }
+    if (!selected || showNotebook || branchSwitching || repositoryBusy) { setContent(null); setSourceLines(null); return }
     const abort = new AbortController()
     const generation = readGeneration.current
     const current = () => !abort.signal.aborted && latestContext.current === context && generation === readGeneration.current
@@ -107,17 +112,17 @@ export default function FilesPane({ token, project, root, onRoot, branchesAvaila
       .then(result => { if (current()) { setContent(result.content); setError('') } })
       .catch(e => { if (current()) setError(errorMessage(e)) })
     return () => { abort.abort(); if (documentRequest.current === abort) documentRequest.current = null }
-  }, [token, root.id, project.id, selected, revision, branchSwitching, repositoryRevision, repositoryBusy])
+  }, [token, root.id, project.id, selected, showNotebook, revision, branchSwitching, repositoryRevision, repositoryBusy])
 
   useEffect(() => {
-    if (!commentsAvailable || !selected || branchSwitching || repositoryBusy) { setSourceLines(null); return }
+    if (!commentsAvailable || !selected || showNotebook || branchSwitching || repositoryBusy) { setSourceLines(null); return }
     const abort = new AbortController()
     const generation = readGeneration.current
     api<SourceLines>(token, `/projects/${project.id}/source-lines?${query({ root_id: root.id, path: selected })}`, undefined, abort.signal)
       .then(result => { if (!abort.signal.aborted && latestContext.current === context && generation === readGeneration.current) setSourceLines(result) })
       .catch(failure => { if (!abort.signal.aborted && latestContext.current === context && generation === readGeneration.current) setError(errorMessage(failure)) })
     return () => abort.abort()
-  }, [token, project.id, root.id, selected, commentsAvailable, revision, repositoryRevision, repositoryBusy, branchSwitching])
+  }, [token, project.id, root.id, selected, showNotebook, commentsAvailable, revision, repositoryRevision, repositoryBusy, branchSwitching])
 
   const markdown = /\.(md|markdown|mdown)$/i.test(selected)
   const location = linkedLocation?.path === selected ? linkedLocation : null
@@ -132,12 +137,14 @@ export default function FilesPane({ token, project, root, onRoot, branchesAvaila
       <aside className="file-tree">
         <div className="file-tree-heading">{t("ФАЙЛЫ")}{' '}{loading && <span className="loading-dot" />}</div>
         {directory && <button className="file-row parent-folder" onClick={() => setDirectory(directory.split('/').slice(0, -1).join('/'))}>↰ ..</button>}
-        {files.map(file => <button key={file.path} title={file.path} className={`file-row ${selected === file.path ? 'selected' : ''}`} onClick={() => { setLinkedLocation(null); setRaw(false); file.is_dir ? setDirectory(file.path) : setSelected(file.path) }}><span>{file.is_dir ? '▱' : /\.md$/i.test(file.path) ? 'M↓' : '≡'}</span><span>{file.path.split('/').pop()}</span></button>)}
+        {files.map(file => <button key={file.path} title={file.path} className={`file-row ${selected === file.path ? 'selected' : ''}`} onClick={() => { setLinkedLocation(null); setRaw(false); file.is_dir ? setDirectory(file.path) : setSelected(file.path) }}><span>{file.is_dir ? '▱' : /\.ipynb$/i.test(file.path) ? '[ ]' : /\.md$/i.test(file.path) ? 'M↓' : '≡'}</span><span>{file.path.split('/').pop()}</span></button>)}
         {!loading && !files.length && <p className="muted small padded">{t("В этой папке нет доступных файлов.")}</p>}
       </aside>
       <section className="file-document">
-        {selected ? <><div className="document-heading"><span className="mono">{selected}{location?.line ? `:${location.line}${location.column ? ':' + location.column : ''}` : ''}</span>{markdown && <div className="segmented"><button className={!raw ? 'active' : ''} onClick={() => setRaw(false)}>{t("Просмотр")}</button><button className={raw ? 'active' : ''} onClick={() => setRaw(true)}>{t("Исходник")}</button></div>}</div>
-          {content === null ? <div className="empty-state"><span className="muted">{error ? t("Файл недоступен") : t("Читаем файл…")}</span></div> : markdown && !raw ? <article className="markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{
+        {selected ? <><div className="document-heading"><span className="mono">{selected}{location?.line ? `:${location.line}${location.column ? ':' + location.column : ''}` : ''}</span>{(markdown || notebook) && <div className="segmented"><button className={!raw ? 'active' : ''} onClick={() => setRaw(false)}>{t(notebook ? 'Ноутбук' : 'Просмотр')}</button><button className={raw ? 'active' : ''} onClick={() => setRaw(true)}>{t("Исходник")}</button></div>}</div>
+          {showNotebook ? <NotebookEditor key={draftKey} token={token} projectId={project.id} rootId={root.id} path={selected} drafts={fileDrafts} draftKey={draftKey}
+            disabled={branchSwitching || repositoryBusy} />
+            : content === null ? <div className="empty-state"><span className="muted">{error ? t("Файл недоступен") : t("Читаем файл…")}</span></div> : markdown && !raw ? <article className="markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{
             img: ({ alt }) => <span className="image-placeholder">{t("Изображение:")}{' '}{alt || t("без подписи")}</span>,
             a: ({ href = '', children }) => {
               if (href.startsWith('#')) return <a href={href}>{children}</a>

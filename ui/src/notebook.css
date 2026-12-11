@@ -1,0 +1,25 @@
+.notebook { display:flex; flex:1; flex-direction:column; min-height:0; color:#ccd7e4 }
+.nb-toolbar,.nb-state { display:flex; align-items:center; flex-wrap:wrap; gap:7px; padding:9px 14px; border-bottom:1px solid var(--line); font-size:11px }
+.nb-toolbar select { width:auto; padding:6px; font-size:11px }
+.nb-toolbar .nb-stop,.nb-output .nb-error { color:#f4afa9 }
+.nb-link { font-size:11px; color:var(--muted) }
+.nb-state { padding:7px 16px; color:#97aaae; font-size:11px }
+.nb-state span:first-child { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.nb-state span:last-child { font-family:ui-monospace,monospace }
+.nb-list { overflow:auto; flex:1; padding:16px 10px 80px 4px }
+.nb-cell { display:grid; grid-template-columns:46px minmax(0,1fr) 28px; padding:5px 0; border-left:2px solid transparent; margin-bottom:7px }
+.nb-cell:focus-within,.nb-running { border-left-color:var(--green) }
+.nb-gutter,.nb-tools { display:flex; flex-direction:column; align-items:center; gap:4px; padding-top:4px; color:#8ca0b6 }
+.nb-gutter { font:11px/1.6 ui-monospace,monospace }
+.nb-tools button,.nb-play { font-size:15px; border-radius:5px; width:24px; height:24px; padding:0 }
+.nb-play { color:#b9e5a4; font-size:13px }
+.nb-tools button:hover,.nb-play:hover { background:#283746; color:white }
+.nb-content textarea,.nb-output pre { display:block; font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace; tab-size:4; margin:0 }
+.nb-content textarea { background:#0d131c; padding:10px 13px; resize:vertical; min-height:60px }
+.nb-content .markdown { padding:6px 12px; font-size:14px; overflow:auto }
+.nb-content .markdown p { margin:.3em 0 }
+.nb-content .markdown h1 { font-size:21px; padding-bottom:8px; margin-bottom:6px }
+.nb-output { padding:10px 14px; max-height:520px; overflow:auto }
+.nb-output pre { white-space:pre-wrap; overflow-wrap:anywhere; color:#b9cdc8 }
+.nb-output img { display:block; max-width:100%; height:auto; background:white; border-radius:4px; margin:5px 0 }
+.nb-running textarea { border-color:var(--green) }

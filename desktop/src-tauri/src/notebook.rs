@@ -1,0 +1,258 @@
+//! Only DesktopTransport (the authenticated local workspace) owns a kernel.
+//! The renderer supplies project IDs, never a working directory or a command.
+use crate::connection::{NativeClient, NativeResponse};
+use anyhow::{Context, Result, ensure};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    os::unix::process::CommandExt,
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    sync::{Arc, Mutex},
+};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    project: String,
+    root: String,
+    path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
+enum Request {
+    Open {
+        file: File,
+    },
+    Save {
+        file: File,
+        revision: String,
+        content: String,
+    },
+    Start {
+        file: File,
+        venv: bool,
+    },
+    Run {
+        id: String,
+        source: String,
+    },
+    Stop {
+        id: String,
+    },
+}
+
+fn workspace(client: &NativeClient, file: &File) -> Result<PathBuf> {
+    let reply = client.request("GET", "/api/state", &[])?;
+    ensure!(reply.status == 200, "Workspace unavailable");
+    let state: Value = serde_json::from_slice(&reply.body)?;
+    let root = state["projects"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|p| p["id"] == file.project)
+        .and_then(|p| p["roots"].as_array())
+        .and_then(|roots| roots.iter().find(|r| r["id"] == file.root))
+        .and_then(|r| r["path"].as_str())
+        .context("Папка не принадлежит проекту")?;
+    let root = PathBuf::from(root);
+    ensure!(
+        root.is_absolute() && root.canonicalize()? == root,
+        "Папка проекта недоступна"
+    );
+    Ok(root)
+}
+
+struct Kernel {
+    id: String,
+    child: Child,
+    pipes: Mutex<(ChildStdin, BufReader<ChildStdout>)>,
+}
+
+impl Kernel {
+    fn start(python: &Path, cwd: &Path) -> Result<Self> {
+        let mut child = Command::new(python)
+            .args(["-u", "-c", include_str!("notebook.py")])
+            .current_dir(cwd)
+            .env("PYTHONIOENCODING", "utf-8")
+            .env_remove("PYTHONPATH")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .context("Не удалось запустить Python 3")?;
+        let pipes = (
+            child.stdin.take().unwrap(),
+            BufReader::new(child.stdout.take().unwrap()),
+        );
+        Ok(Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            child,
+            pipes: Mutex::new(pipes),
+        })
+    }
+
+    fn execute(&self, source: &str) -> Result<Value> {
+        let mut io = self.pipes.try_lock().ok().context("Ядро занято")?;
+        serde_json::to_writer(&mut io.0, source)?;
+        io.0.write_all(b"\n")?;
+        io.0.flush()?;
+        let mut line = Vec::new();
+        (&mut io.1)
+            .take(6 * 1024 * 1024)
+            .read_until(b'\n', &mut line)?;
+        ensure!(line.last() == Some(&b'\n'), "Ядро Python остановлено");
+        Ok(serde_json::from_slice(&line)?)
+    }
+
+    fn stop(&self) {
+        // The child has not been reaped yet, so its process group ID cannot
+        // have been reused. Do not wait on pipes held by a running cell.
+        unsafe {
+            libc::killpg(self.child.id() as i32, libc::SIGKILL);
+        }
+    }
+}
+
+impl Drop for Kernel {
+    fn drop(&mut self) {
+        self.stop();
+        let _ = self.child.wait();
+    }
+}
+
+#[derive(Default)]
+pub struct Notebook(Mutex<Option<Arc<Kernel>>>);
+
+impl Notebook {
+    fn handle(&self, client: &NativeClient, request: Request) -> Result<Value> {
+        match request {
+            Request::Open { file } => {
+                let root = workspace(client, &file)?;
+                let item = mpac_workspace::open_notebook(&root, &file.path)?;
+                Ok(json!({"content":item.content, "revision":item.revision,
+                    "venv":root.join(".venv/bin/python").is_file()}))
+            }
+            Request::Save {
+                file,
+                revision,
+                content,
+            } => {
+                let root = workspace(client, &file)?;
+                let revision =
+                    mpac_workspace::save_notebook(&root, &file.path, &revision, &content)?;
+                Ok(json!({"revision":revision}))
+            }
+            Request::Start { file, venv } => {
+                let root = workspace(client, &file)?;
+                mpac_workspace::open_notebook(&root, &file.path)?;
+                let target = root.join(file.path);
+                let cwd = target.parent().context("Папка проекта недоступна")?;
+                ensure!(
+                    cwd.canonicalize()? == cwd && cwd.starts_with(&root),
+                    "Папка проекта недоступна"
+                );
+                let python = if venv {
+                    root.join(".venv/bin/python")
+                } else {
+                    [
+                        "/usr/local/bin/python3",
+                        "/opt/homebrew/bin/python3",
+                        "/Library/Frameworks/Python.framework/Versions/Current/bin/python3",
+                        "/usr/bin/python3",
+                    ]
+                    .into_iter()
+                    .map(PathBuf::from)
+                    .find(|p| p.is_file())
+                    .context("Не удалось запустить Python 3")?
+                };
+                let kernel = Arc::new(Kernel::start(&python, cwd)?);
+                let id = kernel.id.clone();
+                if let Some(old) = self.0.lock().unwrap().replace(kernel) {
+                    old.stop();
+                }
+                Ok(json!({"id":id}))
+            }
+            Request::Run { id, source } => {
+                let kernel = self
+                    .0
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .filter(|k| k.id == id)
+                    .cloned()
+                    .context("Ядро Python остановлено")?;
+                kernel.execute(&source)
+            }
+            Request::Stop { id } => {
+                let mut current = self.0.lock().unwrap();
+                if current.as_ref().is_some_and(|k| k.id == id) {
+                    current.take().unwrap().stop();
+                }
+                Ok(json!({}))
+            }
+        }
+    }
+
+    pub fn request(&self, client: &NativeClient, body: &[u8]) -> Result<NativeResponse> {
+        let result = serde_json::from_slice(body)
+            .map_err(anyhow::Error::from)
+            .and_then(|request| self.handle(client, request));
+        let (status, value) = match result {
+            Ok(value) => (200, value),
+            Err(error) => (
+                if error.is::<mpac_workspace::FileEditConflict>() {
+                    409
+                } else {
+                    400
+                },
+                json!({"error":error.to_string()}),
+            ),
+        };
+        Ok(NativeResponse {
+            status,
+            content_type: "application/json".into(),
+            body: serde_json::to_vec(&value)?,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_interpreter_and_directory_injection() {
+        for extra in [json!({"python":"/bin/sh"}), json!({"cwd":"/"})] {
+            let mut input = json!({"action":"start","file":{"project":"p","root":"r","path":"a.ipynb"},"venv":false});
+            input
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            assert!(serde_json::from_value::<Request>(input).is_err());
+        }
+    }
+
+    #[test]
+    #[ignore = "requires Python 3 with jupyter_client and ipykernel"]
+    fn jupyter_preserves_variables_reports_errors_and_can_stop() {
+        let cwd = std::env::temp_dir().canonicalize().unwrap();
+        let kernel = Arc::new(Kernel::start(Path::new("python3"), &cwd).unwrap());
+        let first = kernel.execute("x = 6; print('ready')").unwrap();
+        assert_eq!(first["outputs"][0]["text"], "ready\n");
+        let second = kernel.execute("x * 7").unwrap();
+        assert_eq!(second["outputs"][0]["data"]["text/plain"], "42");
+        assert_eq!(second["execution_count"], 2);
+        let failure = kernel.execute("1 / 0").unwrap();
+        assert_eq!(failure["failed"], true);
+        assert_eq!(failure["outputs"][0]["ename"], "ZeroDivisionError");
+        let task = kernel.clone();
+        let run = std::thread::spawn(move || task.execute("import time; time.sleep(60)"));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        kernel.stop();
+        assert!(run.join().unwrap().is_err());
+    }
+}

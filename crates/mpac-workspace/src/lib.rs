@@ -26,6 +26,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 mod branches;
+#[cfg(unix)]
+mod file_edit;
+#[cfg(unix)]
+pub use file_edit::{FileEditConflict, open_for_edit, open_notebook, save_edit, save_notebook};
 mod commits;
 pub use commits::{CommitFile, CommitPreview, CommitResult, commit_preview, commit_selected};
 pub mod review_lines;

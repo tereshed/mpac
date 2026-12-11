@@ -2,6 +2,8 @@
 
 mod connection;
 mod gateway;
+#[cfg(target_os = "macos")]
+mod notebook;
 mod phone;
 mod phone_service;
 mod settings;
@@ -96,6 +98,8 @@ fn open_connection(app: tauri::AppHandle) {
             let data = config.data_dir.clone();
             let _ = app.state::<NativeState>().phone.restore_on_launch(&data);
             Ok(phone::DesktopTransport {
+                #[cfg(target_os = "macos")]
+                notebook: notebook::Notebook::default(),
                 client: NativeClient::new(config, connection)?,
                 data,
                 phone: app.state::<NativeState>().phone.clone(),
