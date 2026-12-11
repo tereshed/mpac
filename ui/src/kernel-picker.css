@@ -1,0 +1,22 @@
+.nb-toolbar .kernel-button { max-width:100%; margin-left:auto; color:#b5c8d7; gap:6px; min-width:0 }
+.kernel-button strong { max-width:150px; overflow:hidden; text-overflow:ellipsis; color:#d5e7cc; font-weight:500 }
+.kernel-button i { width:7px; height:7px; border-radius:50%; border:1px solid #9db59b; flex:none }
+.kernel-button .connected { background:var(--green) }
+.kernel-picker { display:flex; flex-direction:column; gap:16px; font-size:12px; color:#c0ccdb }
+.kernel-modes { display:flex; flex-wrap:wrap; gap:4px; background:#101720; border:1px solid #2d3948; padding:4px; border-radius:7px }
+.kernel-modes button { flex:1 0 auto; padding:8px; border-radius:5px; font-size:11px; color:#a0b0c1 }
+.kernel-modes button[aria-pressed=true] { background:#2b3c39; color:#c4ebbc }
+.kernel-list { display:flex; flex-direction:column; gap:6px; max-height:44vh; overflow:auto }
+.kernel-list button { background:#131b25; border:1px solid #303d4b; border-radius:7px; text-align:left; padding:12px; color:#d6e0ea }
+.kernel-list button:hover,.kernel-modes button:hover { background:#263546 }
+.kernel-list button[aria-pressed=true] { border-color:#6f966d; background:#1b2c29 }
+.kernel-list button[aria-pressed=true] span::after { content:'✓'; color:var(--green); margin-left:auto }
+.kernel-list span { display:flex; gap:10px; align-items:center; overflow-wrap:anywhere }
+.kernel-list small { font-size:10px; color:#a7bac8 }
+.kernel-picker code,.kernel-picker p { display:block; font-size:11px; color:#a3b6c8; overflow-wrap:anywhere; line-height:1.55 }
+.kernel-picker code { margin-top:5px }
+.kernel-picker form p,.kernel-picker form button { margin-top:14px }
+.kernel-picker form label { margin-bottom:8px }
+.notice.folder-mismatch { display:flex; flex-direction:row; align-items:center; gap:10px; padding:4px 12px; flex-shrink:0 }
+.folder-mismatch .icon-button { margin-left:auto; color:inherit }
+.folder-mismatch .text-button { flex-shrink:0 }

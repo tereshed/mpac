@@ -1,5 +1,7 @@
+import { coloredLine } from './CodeText'
+import { tokenize } from './syntax.ts'
 import { t } from './i18n.ts'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, errorMessage } from './api'
 import type { ReviewAnchor, ReviewComment, ReviewLine, ReviewSide } from './review-types'
 import { codeRangeLabel, selectedCodeLines, selectionAnchor, utf8Length } from './review-selection'
@@ -80,6 +82,8 @@ export default function CommentableCode({ token, projectId, rootId, path, source
     document.addEventListener('copy', copy)
     return () => document.removeEventListener('copy', copy)
   }, [])
+  const fileText = source === 'file' ? lines.map(line => line.text).join('\n') : null
+  const colors = useMemo(() => fileText === null ? null : tokenize(path, fileText), [path, fileText])
   const rows = selectedCodeLines(lines, selection)
   const selected = new Set(rows.map(line => line.index))
   const beginEditor = (anchor: ReviewAnchor, label: string, chosen: ReviewLine[]) => {
@@ -126,7 +130,7 @@ export default function CommentableCode({ token, projectId, rootId, path, source
         {source === 'diff' && (index === 0 || lines[index - 1].hunk !== line.hunk) && <div className="range-hunk"><span>{t("Блок изменений")}{' '}{line.hunk + 1}</span><button type="button" disabled={disabled || busy} onClick={() => { const hunk = lines.filter(item => item.hunk === line.hunk); choose({ first: hunk[0].index, last: hunk[hunk.length - 1].index, side: 'both' }) }}>{t("Выделить блок")}</button></div>}
         <div className={`range-code-row ${line.kind} ${selected.has(line.index) ? 'range-selected' : ''} ${source === 'file' && focusLine && line.new_line !== null && line.new_line >= focusLine && line.new_line <= (focusEndLine || focusLine) ? 'file-linked-line' : ''}`} data-review-row={line.index} data-source-line={source === 'file' ? line.new_line ?? undefined : undefined}>
           {([['old', line.old_line], ['new', line.new_line]] as const).map(([side, number]) => number === null ? <span key={side} /> : <button type="button" className="range-line-number" key={side} data-select-side={side} aria-label={t("Выбрать {p0} строку {p1}", { p0: side === 'old' ? t("старую") : t("новую"), p1: number })} disabled={disabled || busy} onClick={event => { if (event.detail === 0) { const previous = selectionRef.current; choose({ first: event.shiftKey && previous?.side === side ? previous.first : line.index, last: line.index, side }) } }}>{number}</button>)}
-          <code>{source === 'diff' ? line.kind === 'addition' ? '+ ' : line.kind === 'deletion' ? '− ' : '  ' : ''}{line.text}</code>
+          <code>{source === 'diff' ? line.kind === 'addition' ? '+ ' : line.kind === 'deletion' ? '− ' : '  ' : ''}{coloredLine(colors?.[index], line.text)}</code>
           <button type="button" className="range-line-comment" aria-label={t("Комментарий к {p0} строке {p1}", { p0: line.kind === 'deletion' ? t("старой") : t("новой"), p1: line.kind === 'deletion' ? line.old_line : line.new_line })} disabled={disabled || busy} onClick={() => { let value = selectionRef.current; if (!value || !selectedCodeLines(lines, value).some(item => item.index === line.index)) { value = { first: line.index, last: line.index, side: line.kind === 'deletion' ? 'old' : 'new' }; choose(value) } commentSelection(value) }}>+</button>
         </div>
       </div>)}

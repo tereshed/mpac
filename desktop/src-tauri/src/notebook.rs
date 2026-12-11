@@ -1,5 +1,6 @@
 //! Only DesktopTransport (the authenticated local workspace) owns a kernel.
 //! The renderer supplies project IDs, never a working directory or a command.
+mod environments;
 use crate::connection::{NativeClient, NativeResponse};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
@@ -31,8 +32,27 @@ enum Request {
         revision: String,
         content: String,
     },
+    Environments {
+        file: File,
+        saved: Vec<PathBuf>,
+    },
+    Attach {
+        file: File,
+        prefix: PathBuf,
+    },
+    Create {
+        file: File,
+        kind: environments::Kind,
+        name: String,
+    },
+    Install {
+        file: File,
+        prefix: PathBuf,
+    },
     Start {
         file: File,
+        environment: Option<PathBuf>,
+        #[serde(default)]
         venv: bool,
     },
     Run {
@@ -78,6 +98,9 @@ impl Kernel {
             .current_dir(cwd)
             .env("PYTHONIOENCODING", "utf-8")
             .env_remove("PYTHONPATH")
+            .env_remove("PYTHONHOME")
+            .env_remove("VIRTUAL_ENV")
+            .env_remove("CONDA_PREFIX")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -146,7 +169,33 @@ impl Notebook {
                     mpac_workspace::save_notebook(&root, &file.path, &revision, &content)?;
                 Ok(json!({"revision":revision}))
             }
-            Request::Start { file, venv } => {
+            Request::Environments { file, saved } => {
+                let root = workspace(client, &file)?;
+                Ok(
+                    json!({"items":environments::discover(&root, saved), "system":environments::system(), "conda":environments::conda(), "root":root}),
+                )
+            }
+            Request::Attach { file, prefix } => {
+                workspace(client, &file)?;
+                Ok(json!(environments::resolve(&prefix)?))
+            }
+            Request::Create { file, kind, name } => {
+                let root = workspace(client, &file)?;
+                mpac_workspace::open_notebook(&root, &file.path)?;
+                Ok(json!(environments::create(&root, kind, &name)?))
+            }
+            Request::Install { file, prefix } => {
+                let root = workspace(client, &file)?;
+                mpac_workspace::open_notebook(&root, &file.path)?;
+                let item = environments::resolve(&prefix)?;
+                environments::install(&item)?;
+                Ok(json!(item))
+            }
+            Request::Start {
+                file,
+                environment,
+                venv,
+            } => {
                 let root = workspace(client, &file)?;
                 mpac_workspace::open_notebook(&root, &file.path)?;
                 let target = root.join(file.path);
@@ -155,19 +204,9 @@ impl Notebook {
                     cwd.canonicalize()? == cwd && cwd.starts_with(&root),
                     "Папка проекта недоступна"
                 );
-                let python = if venv {
-                    root.join(".venv/bin/python")
-                } else {
-                    [
-                        "/usr/local/bin/python3",
-                        "/opt/homebrew/bin/python3",
-                        "/Library/Frameworks/Python.framework/Versions/Current/bin/python3",
-                        "/usr/bin/python3",
-                    ]
-                    .into_iter()
-                    .map(PathBuf::from)
-                    .find(|p| p.is_file())
-                    .context("Не удалось запустить Python 3")?
+                let python = match environment.or_else(|| venv.then(|| root.join(".venv"))) {
+                    Some(prefix) => environments::resolve(&prefix)?.python,
+                    None => environments::system().context("Не удалось запустить Python 3")?,
                 };
                 let kernel = Arc::new(Kernel::start(&python, cwd)?);
                 let id = kernel.id.clone();

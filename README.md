@@ -23,8 +23,16 @@ In the local desktop workspace, open a Jupyter v4 `.ipynb` in **Files**. Use
 Only run trusted notebooks and environments. Code runs with your account's
 permissions in the notebook directory. Leaving the notebook stops its kernel.
 
-Use Python 3 with `ipykernel` and `jupyter_client` installed. You can also select
-a project environment at `.venv/bin/python`. MPAC supports files up to 16 MiB,
+Open **Kernel** to select system Python 3 or a detected environment. **Add**
+accepts a venv or Conda directory or its `bin/python` path. **+ Python venv**
+and **+ Conda** create and select a new environment in the project root
+(`.venv` or `.conda`, with an optional name such as `.venv-analysis`).
+Creation needs the corresponding tool and network access to install
+`ipykernel` and `jupyter_client`. MPAC also detects Miniforge installed at
+`~/.local/share/mpac/miniforge3`. Each notebook remembers its selection.
+Switching kernels clears variables and preserves code and output.
+
+MPAC supports files up to 16 MiB,
 text and PNG/JPEG output, and up to 4 MiB or 1,000 output messages per cell.
 Interactive input, HTML widgets and non-Python kernels are unsupported.
 

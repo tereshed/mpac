@@ -91,10 +91,17 @@ def main():
                                            ip="127.0.0.1", key=secrets.token_hex(32).encode())
         client = BlockingKernelClient(connection_file=filename)
         client.load_connection_file()
+        # Shell commands in cells should find the selected Python and pip too.
+        env = dict(os.environ, IPY_PARENT_PID=str(os.getpid()))
+        env["PATH"] = os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", os.defpath)
+        if sys.prefix != sys.base_prefix:
+            env["VIRTUAL_ENV"] = sys.prefix
+        elif os.path.isdir(os.path.join(sys.prefix, "conda-meta")):
+            env["CONDA_PREFIX"] = sys.prefix
         # Never launch a command specified by the document or a kernelspec.
         kernel = subprocess.Popen(
             [sys.executable, "-m", "ipykernel_launcher", "-f", filename],
-            env={**os.environ, "IPY_PARENT_PID": str(os.getpid())},
+            env=env,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             client.start_channels()

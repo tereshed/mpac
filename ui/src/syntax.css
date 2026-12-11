@@ -1,0 +1,25 @@
+.syntax-comment,.syntax-prolog { color:#8ca59a }
+.syntax-keyword,.syntax-atrule,.syntax-tag { color:#c8a4ff }
+.syntax-string,.syntax-string-interpolation,.syntax-attr-value,.syntax-char { color:#b5d990 }
+.syntax-builtin,.syntax-class-name,.syntax-decorator,.syntax-constant { color:#67d6d1 }
+.syntax-function,.syntax-function-variable,.syntax-property,.syntax-attr-name { color:#8cc9ff }
+.syntax-number,.syntax-boolean,.syntax-regex,.syntax-symbol { color:#ffb982 }
+.syntax-operator,.syntax-important { color:#f59bb4 }
+.syntax-punctuation { color:#aabed2 }
+.code-input { position:relative; min-width:0 }
+.code-input>pre { position:absolute; inset:0; pointer-events:none; user-select:none; -webkit-user-select:none; overflow:hidden; margin:0; white-space:pre; color:#d5e0ed }
+.code-input>textarea,.code-input>pre { display:block; font-variant-ligatures:none; letter-spacing:normal; tab-size:4; text-align:left }
+.code-input.highlighted>textarea { position:relative; color:transparent; -webkit-text-fill-color:transparent; caret-color:#e6f4ff; background:transparent }
+.code-input.highlighted>textarea::selection { background:#5589bf66; color:transparent }
+.nb-content .code-input { border-radius:7px; background:#0d131c }
+.nb-content .code-input>pre { font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace; padding:10px 13px; border:1px solid transparent }
+.file-editor>.code-input { display:flex; flex:1; min-height:0; background:#0c1119 }
+.file-editor .code-input>pre { font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; padding:16px }
+@container (max-width:560px) {
+  .split-view .nb-content .code-input>pre { font-size:12px; padding:8px }
+}
+@media (max-width:740px) { .file-editor .code-input>pre { font-size:16px } }
+@media (forced-colors:active) {
+  .code-input.highlighted>pre { visibility:hidden }
+  .code-input.highlighted>textarea { color:CanvasText; -webkit-text-fill-color:CanvasText }
+}

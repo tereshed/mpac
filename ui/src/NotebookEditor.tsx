@@ -5,6 +5,9 @@ import { ApiError, api, errorMessage } from './api'
 import { t } from './i18n.ts'
 import { executionIndices, lines, newCell, notebookEnterAction, parseNotebook, pythonNotebook, renderOutput, withSource } from './notebook.ts'
 import type { Cell, Notebook, NotebookDraft, Result } from './notebook.ts'
+import { CodeInput } from './CodeText'
+import KernelPicker, { kernelPreference } from './KernelPicker'
+import { readPreference } from './session-management'
 import './notebook.css'
 
 interface Props {
@@ -35,8 +38,8 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
   const [reload, setReload] = useState(0)
   const [running, setRunning] = useState<number | null>(null)
   const [markdownEdit, setMarkdownEdit] = useState<number | null>(null)
-  const [venv, setVenv] = useState(false)
-  const [hasVenv, setHasVenv] = useState(false)
+  const [environment, setEnvironment] = useState(() => readPreference(kernelPreference(file), ''))
+  const [missing, setMissing] = useState(false)
   const [python, setPython] = useState('')
   const kernel = useRef('')
   const generation = useRef(0)
@@ -56,13 +59,13 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
   useEffect(() => {
     const abort = new AbortController()
     setError(''); setSaved(false)
-    request<{ content: string; revision: string; venv: boolean }>({ action: 'open', file }, abort.signal)
+    request<{ content: string; revision: string }>({ action: 'open', file }, abort.signal)
       .then(data => {
         if (abort.signal.aborted) return
         const draft = reload === 0 && drafts.get(draftKey)
         if (!draft) drafts.delete(draftKey)
         const current = draft || { ...data, text: data.content }
-        setBase(current); setBook(parseNotebook(current.text)); setHasVenv(data.venv)
+        setBase(current); setBook(parseNotebook(current.text))
         if (draft && draft.content !== data.content) setError(t('Файл изменился на диске. Черновик сохранён.'))
       })
       .catch(e => { if (!abort.signal.aborted) setError(errorMessage(e)) })
@@ -124,10 +127,10 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
     if (!indices.length) return
     const epoch = ++generation.current
     const cells = [...book.cells]
-    setError(''); setRunning(indices[0])
+    setError(''); setMissing(false); setRunning(indices[0])
     try {
       if (!kernel.current) {
-        const { id } = await request<{ id: string }>({ action: 'start', file, venv })
+        const { id } = await request<{ id: string }>({ action: 'start', file, environment: environment || null })
         if (generation.current !== epoch) { void request({ action: 'stop', id }).catch(() => {}); return }
         kernel.current = id
       }
@@ -136,6 +139,7 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
         const result = await request<Result>({ action: 'run', id: kernel.current, source: lines(cells[index].source) })
         if (generation.current !== epoch) return
         if (result.error) {
+          setMissing(result.error === 'missing')
           const message = result.error === 'missing' ? t('Установите пакеты для ядра') + ' · ' + result.python + ' -m pip install ipykernel jupyter_client' : result.error
           throw new Error(message)
         }
@@ -171,9 +175,8 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
       <button className="button secondary compact" disabled={busy} onClick={() => add('markdown')}>+ Markdown</button>
       <button className="button secondary compact" disabled={busy || !dirty} onClick={() => void save()}>{t('Сохранить файл')}{dirty ? ' •' : ''}</button>
       {python && running === null && <button className="button secondary compact" onClick={reset}>↻ {t('Сбросить ядро')}</button>}
-      {hasVenv && <select aria-label={t('Интерпретатор Python')} disabled={busy || !!python} value={venv ? 'venv' : 'system'} onChange={e => setVenv(e.target.value === 'venv')}>
-        <option value="system">Python 3</option><option value="venv">.venv</option>
-      </select>}
+      <KernelPicker token={token} file={file} disabled={busy} active={!!python} prefix={environment} missing={missing}
+        onChange={value => { reset(); setMissing(false); setEnvironment(value) }} />
       {dirty && <button className="nb-link" disabled={busy} onClick={() => {
         if (window.confirm(t('Сбросить черновик и открыть текущую версию файла?'))) {
           reset(); setMarkdownEdit(null); setReload(v => v + 1)
@@ -221,7 +224,7 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
                 <div className="markdown" onDoubleClick={() => { if (!busy) { setMarkdownEdit(i); focus(i) } }}>
                   <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{ img: ({alt}) => <span>{alt}</span>, a: ({children}) => <span>{children}</span> }}>{source}</ReactMarkdown>
                 </div> :
-                <textarea aria-label={t('Ячейка {p0}', { p0: i + 1 })} value={source} spellCheck={false} autoCorrect="off" autoCapitalize="off"
+                <CodeInput path={isCode && valid ? 'cell.py' : ''} aria-label={t('Ячейка {p0}', { p0: i + 1 })} value={source} spellCheck={false} autoCorrect="off" autoCapitalize="off"
                   readOnly={busy} wrap="off" rows={Math.min(24, Math.max(2, source.split('\n').length))}
                   onChange={e => update(book.cells.map((c, j) => i === j ? withSource(c, e.target.value) : c))}
                   onKeyDown={e => {
