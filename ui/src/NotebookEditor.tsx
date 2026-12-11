@@ -9,7 +9,7 @@ import { CodeInput } from './CodeText'
 import KernelPicker, { kernelPreference } from './KernelPicker'
 import { readPreference } from './session-management'
 import { useNotebookJobs } from './NotebookContext'
-import { cellCommand, changeCells, type CellAction, type Removed } from './notebook-commands.ts'
+import { cellCommand, changeCells, commentShortcut, togglePythonComment, type CellAction, type Removed } from './notebook-commands.ts'
 import { NotebookHelp, NotebookTools } from './NotebookTools'
 import './notebook.css'
 
@@ -286,6 +286,23 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
                   onChange={e => update(book.cells.map((c, j) => i === j ? withSource(c, e.target.value) : c))}
                   onKeyDown={e => {
                     if (busy || e.nativeEvent.isComposing) return
+                    if (isCode && valid && commentShortcut(e.nativeEvent)) {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      if (e.repeat) return
+                      const el = e.currentTarget
+                      const direction = el.selectionDirection
+                      const edit = togglePythonComment(el.value, el.selectionStart, el.selectionEnd)
+                      if (edit.replacement === el.value.slice(edit.from, edit.to)) return
+                      // WebKit's native insertion keeps the whole edit in one undo step.
+                      el.setSelectionRange(edit.from, edit.to)
+                      if (!document.execCommand('insertText', false, edit.replacement)) {
+                        el.setRangeText(edit.replacement, edit.from, edit.to)
+                        update(book.cells.map((c, j) => i === j ? withSource(c, el.value) : c))
+                      }
+                      el.setSelectionRange(edit.selectionStart, edit.selectionEnd, direction)
+                      return
+                    }
                     if (e.key === 'Tab' && !e.shiftKey && isCode) {
                       e.preventDefault()
                       const el = e.currentTarget

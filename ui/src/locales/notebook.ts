@@ -1,6 +1,7 @@
 import type { Messages } from '../i18n-types.ts'
 
 export default {
+  'Закомментировать строку или выделение в Python и обратно': { en: 'Toggle comments on the current or selected Python lines', es: 'Comentar o descomentar la línea actual o las seleccionadas en Python' },
   'Тип ячейки': { en: 'Cell type', es: 'Tipo de celda' },
   'Переместить выше': { en: 'Move cell up', es: 'Subir celda' },
   'Переместить ниже': { en: 'Move cell down', es: 'Bajar celda' },
