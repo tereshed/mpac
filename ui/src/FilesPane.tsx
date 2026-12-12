@@ -8,6 +8,7 @@ import type { FileEntry, Project, Root, Session } from './api'
 import NotebookEditor from './NotebookEditor'
 import type { DocumentFile } from './notebook-jobs.ts'
 import { useNotebookJobs } from './NotebookContext'
+import { useFileStatuses } from './file-status'
 import type { NotebookDraft } from './notebook.ts'
 import BranchSelect from './BranchSelect'
 import type { LaunchForReview, SourceLines } from './review-types'
@@ -79,6 +80,23 @@ export default function FilesPane({ openFileButton, onSelection, split, notebook
     setTreeOpen(false)
     setError('')
   }
+  const absolutePath = notebook ? root.path.replace(/\/$/, '') + '/' + selected : ''
+  const statuses = useFileStatuses(token, absolutePath ? [absolutePath] : [])
+  const absent = !!absolutePath && statuses.get(absolutePath) === 'missing'
+  const notebookKey = project.id + '\0' + root.id + '\0' + selected
+  const draft = notebook ? fileDrafts.get(notebookKey) : undefined
+  const job = notebook ? jobs.get(notebookKey) : undefined
+  const hasKernel = !!job && (job.running !== null || !!job.id)
+  useEffect(() => {
+    if (!absent) return
+    if (draft || hasKernel) {
+      // Keep any work that exists only in memory visible and copyable.
+      setRaw(false)
+    } else {
+      closeDocument()
+    }
+  }, [absent, notebookKey, draft, hasKernel])
+
   const resetView = () => {
     setDirectory(''); setSelected(null); setContent(null); setSourceLines(null); setFiles([]); setError(''); setRaw(false); setLinkedLocation(null)
   }
@@ -210,7 +228,7 @@ export default function FilesPane({ openFileButton, onSelection, split, notebook
               title={showNotebook && jobs.get(draftKey) ? t('Скрыть ноутбук. Ядро продолжит работу.') : closeLabel} onClick={closeDocument}>×</button>
           </div>
           {(markdown || notebook) && <div className="segmented"><button className={!raw ? 'active' : ''} onClick={() => setRaw(false)}>{t(notebook ? 'Ноутбук' : 'Просмотр')}</button><button className={raw ? 'active' : ''} onClick={() => setRaw(true)}>{t("Исходник")}</button></div>}</div>
-          {showNotebook ? <NotebookEditor key={draftKey} token={token} projectId={project.id} rootId={root.id} path={selected} drafts={fileDrafts} draftKey={draftKey}
+          {showNotebook ? <NotebookEditor key={draftKey} token={token} projectId={project.id} rootId={root.id} path={selected} drafts={fileDrafts} draftKey={draftKey} fileRemoved={absent}
             disabled={branchSwitching || repositoryBusy} />
             : content === null ? <div className="empty-state"><span className="muted">{error ? t("Файл недоступен") : t("Читаем файл…")}</span></div> : markdown && !raw ? <article className="markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{
             img: ({ alt }) => <span className="image-placeholder">{t("Изображение:")}{' '}{alt || t("без подписи")}</span>,

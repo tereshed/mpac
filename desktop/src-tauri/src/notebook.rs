@@ -8,9 +8,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    io::{BufRead, BufReader, Read, Write},
+    fs,
+    io::{BufRead, BufReader, ErrorKind, Read, Write},
     os::unix::process::CommandExt,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::{Arc, Mutex},
 };
@@ -26,6 +27,9 @@ struct File {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 enum Request {
+    FileStatus {
+        paths: Vec<PathBuf>,
+    },
     SelectFile {
         path: PathBuf,
     },
@@ -67,6 +71,33 @@ enum Request {
     Stop {
         id: String,
     },
+}
+
+// The local desktop file picker already browses these paths. Return only
+// presence for the selected names, without opening files or following links.
+fn file_status(path: &Path) -> &'static str {
+    if !path.is_absolute()
+        || path.file_name().is_none()
+        || path.as_os_str().len() > 4096
+        || path.components().any(|part| {
+            matches!(part, Component::ParentDir) || part.as_os_str().eq_ignore_ascii_case(".git")
+        })
+    {
+        return "unavailable";
+    }
+    let Some(parent) = path.parent() else {
+        return "unavailable";
+    };
+    match parent.canonicalize() {
+        Ok(canonical) if canonical == parent => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => return "missing",
+        _ => return "unavailable",
+    }
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() => "present",
+        Err(error) if error.kind() == ErrorKind::NotFound => "missing",
+        _ => "unavailable",
+    }
 }
 
 fn project_root(client: &NativeClient, file: &File) -> Result<PathBuf> {
@@ -198,6 +229,11 @@ impl Notebook {
         request: Request,
     ) -> Result<Value> {
         match request {
+            Request::FileStatus { paths } => {
+                ensure!(paths.len() <= 64, "Too many files in one status request");
+                let states: Vec<_> = paths.iter().map(|path| file_status(path)).collect();
+                Ok(json!(states))
+            }
             Request::SelectFile { path } => self.standalone.select(app, path),
             Request::Open { file } => {
                 let root = self.workspace(client, &file)?;
@@ -304,6 +340,30 @@ impl Notebook {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_status_reports_removal_without_following_symlinks() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir(&root).unwrap();
+        let file = root.join("Example.ipynb");
+        assert_eq!(file_status(&file), "missing");
+        fs::write(&file, "{}").unwrap();
+        assert_eq!(file_status(&file), "present");
+        assert_eq!(file_status(&root), "unavailable");
+        let alias = root.join("Link.ipynb");
+        symlink(&file, &alias).unwrap();
+        assert_eq!(file_status(&alias), "unavailable");
+        assert_eq!(file_status(&root.join(".git/config")), "unavailable");
+        assert_eq!(file_status(&root.join("../example")), "unavailable");
+        fs::remove_file(&file).unwrap();
+        assert_eq!(file_status(&file), "missing");
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(file_status(&file), "missing");
+    }
 
     #[test]
     fn rejects_interpreter_and_directory_injection() {

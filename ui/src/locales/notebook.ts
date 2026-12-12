@@ -1,6 +1,10 @@
 import type { Messages } from '../i18n-types.ts'
 
 export default {
+  'Ноутбуки': { en: 'Notebooks', es: 'Cuadernos' },
+  'Нет запущенных ноутбуков': { en: 'No running notebooks', es: 'No hay cuadernos activos' },
+  'Файл удалён': { en: 'File removed', es: 'Archivo eliminado' },
+  'Файл удалён. Черновик остался в редакторе.': { en: 'The file was removed. Your draft is still in the editor.', es: 'El archivo se eliminó. Tu borrador sigue en el editor.' },
   'Запущенные ноутбуки': { en: 'Running notebooks', es: 'Cuadernos activos' },
   'Закреплённые файлы': { en: 'Pinned files', es: 'Archivos fijados' },
   'Ошибки ядер': { en: 'Kernel errors', es: 'Errores del kernel' },

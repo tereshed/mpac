@@ -21,6 +21,7 @@ interface Props {
   drafts: Map<string, NotebookDraft>
   draftKey: string
   disabled: boolean
+  fileRemoved?: boolean
 }
 
 function Output({ cell }: { cell: Cell }) {
@@ -31,7 +32,7 @@ function Output({ cell }: { cell: Cell }) {
   })
 }
 
-export default function NotebookEditor({ token, projectId, rootId, path, drafts, draftKey, disabled }: Props) {
+export default function NotebookEditor({ token, projectId, rootId, path, drafts, draftKey, disabled, fileRemoved = false }: Props) {
   const file = useMemo(() => ({ project: projectId, root: rootId, path }), [projectId, rootId, path])
   const [base, setBase] = useState<NotebookDraft>()
   const { jobs } = useNotebookJobs()
@@ -63,6 +64,11 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
   useEffect(() => {
     const abort = new AbortController()
     setError(''); setSaved(false)
+    if (fileRemoved) {
+      const draft = drafts.get(draftKey)
+      if (draft) setBase(draft)
+      return
+    }
     request<{ content: string; revision: string }>({ action: 'open', file }, abort.signal)
       .then(data => {
         if (abort.signal.aborted) return
@@ -74,7 +80,7 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
       })
       .catch(e => { if (!abort.signal.aborted) setError(errorMessage(e)) })
     return () => abort.abort()
-  }, [file, token, draftKey, drafts, reload])
+  }, [file, token, draftKey, drafts, reload, fileRemoved])
 
   const loaded = !!book
   useLayoutEffect(() => {
@@ -85,7 +91,7 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
   }, [jobs, draftKey, loaded])
 
   const dirty = drafts.has(draftKey)
-  const busy = saving || running !== null || disabled
+  const busy = saving || running !== null || disabled || fileRemoved
   const valid = book && pythonNotebook(book)
   const update = (cells: Cell[]) => {
     if (!book || !base) return
@@ -208,9 +214,13 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
         }
       }}>{t('Сбросить черновик')}</button>}
     </div>}
-    {error && <div role="alert" className="inline-error">{error}</div>}
+    {fileRemoved && <div role="status" className="notice">
+      {t(dirty ? 'Файл удалён. Черновик остался в редакторе.' : 'Файл удалён')}
+      {!book && !!job?.id && <button className="button secondary compact nb-stop" onClick={reset}>{t('Остановить ядро')}</button>}
+    </div>}
+    {!fileRemoved && error && <div role="alert" className="inline-error">{error}</div>}
     {jobError && <div role="alert" className="inline-error">{t(jobError)}</div>}
-    {!base && !error && <div className="empty-state">{t('Читаем файл…')}</div>}
+    {!base && !error && !fileRemoved && <div className="empty-state">{t('Читаем файл…')}</div>}
     {base && !book && <div className="notice">{t('Не удалось прочитать ноутбук Jupyter 4. Проверьте JSON в исходнике.')}</div>}
     {book && <>
       <div className="nb-state" role="status" title={python}>
