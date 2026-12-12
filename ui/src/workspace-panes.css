@@ -13,7 +13,7 @@
 .document-title>.mono { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .document-title>.document-close { width:26px; height:26px; font-size:18px; line-height:1; color:#b0bfce }
 .document-title>.document-close:is(:hover,:focus-visible) { background:#2b394a; color:#fff }
-.file-draft-dot { color:var(--green); font-size:9px }
+.file-row .file-draft-icon { color:#e7be7a; font-size:13px; flex:none }
 .split-view .document-title { flex:1 1 110px }
 .split-view .files-body:not(.has-document)>.file-tree { position:static; width:100%; box-shadow:none }
 .split-view .files-body:not(.has-document)>.file-document { display:none }
