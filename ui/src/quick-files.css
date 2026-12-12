@@ -3,7 +3,17 @@
 .quick-files .quick-add { width:100%; padding:6px 9px; font-size:12px; color:#d5dfeb; border-radius:6px; background:#1b2531 }
 .quick-add>span { color:var(--green); font-size:15px }
 .quick-add kbd { margin-left:auto; color:#95a9c2; font:10px ui-monospace,monospace }
-.quick-list { max-height:min(24vh,250px); overflow:auto; margin-top:5px }
+.quick-files ul { list-style:none; margin:0; padding:0 }
+.quick-running { margin-top:7px }
+.quick-list { max-height:min(22vh,215px); overflow:auto }
+.quick-files:has(.quick-running>.quick-list:not([hidden])) .quick-other { max-height:min(13vh,125px) }
+.quick-heading { font-size:11px; font-weight:550; color:#aebfd1 }
+.quick-heading>span,.quick-heading>button { display:flex; align-items:center; gap:5px; width:100%; padding:6px 8px; text-align:left }
+.quick-heading>button { border-radius:5px }
+.quick-heading>button:hover { background:#253342 }
+.quick-disclosure { flex:0 0 7px; color:#96aabc }
+.quick-count { margin-left:auto; padding:1px 5px; border-radius:5px; background:#253342; color:#bbcce0; font-variant-numeric:tabular-nums }
+.quick-open .quick-location { margin-top:1px; color:#aab8c7 }
 .quick-row { border-radius:6px; gap:2px }
 .quick-files .quick-add:hover,.quick-row:hover { background:#253342 }
 .quick-open { flex:1; min-width:0; color:#c7d4e4; padding:6px 4px 6px 9px; font-size:11px }

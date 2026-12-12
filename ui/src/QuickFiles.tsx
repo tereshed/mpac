@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, errorMessage } from './api'
 import type { Project } from './api'
@@ -6,7 +6,7 @@ import { t } from './i18n.ts'
 import { readPreference, savePreference } from './session-management'
 import { useNotebookJobs } from './NotebookContext'
 import { documentKey } from './notebook-jobs.ts'
-import type { DocumentFile } from './notebook-jobs.ts'
+import type { DocumentFile, NotebookJob } from './notebook-jobs.ts'
 import { absoluteFile, projectFile } from './quick-files.ts'
 import EnvFilePicker from './EnvFilePicker'
 import './quick-files.css'
@@ -28,6 +28,8 @@ export default function QuickFiles({ token, projects, projectId, folder, onOpen,
 }) {
   const { jobs, entries } = useNotebookJobs()
   const [pins, setPins] = useState(savedFiles)
+  const [showRunning, setShowRunning] = useState(true)
+  const runningListId = useId()
   const busy = picker === 'busy'
   const [error, setError] = useState('')
   const mounted = useRef(true)
@@ -57,34 +59,65 @@ export default function QuickFiles({ token, projects, projectId, folder, onOpen,
     } catch (e) { setError(errorMessage(e)) }
     finally { if (mounted.current) setPicker('closed') }
   }
-  const items = entries.map(job => ({ job, path: absoluteFile(job.file, projects) }))
-  const other = pins.filter(p => !items.some(item => item.path === p))
+  const running = entries.filter(job => job.running !== null || job.id)
+  const failed = entries.filter(job => job.error && !job.id && job.running === null)
+  const listedPaths = new Set([...running, ...failed].map(job => absoluteFile(job.file, projects)))
+  const pinned = pins.filter(path => !listedPaths.has(path))
+  const jobRow = (job: NotebookJob) => {
+    const { file } = job
+    const id = documentKey(file)
+    const path = absoluteFile(file, projects)
+    const project = projects.find(project => project.id === file.project)
+    const folder = project?.roots.find(root => root.id === file.root)
+    const parent = file.path.split('/').slice(0, -1).join('/')
+    const location = project
+      ? [project.name, project.roots.length > 1 ? folder?.name : undefined, parent].filter(Boolean).join(' / ')
+      : file.root.split('/').filter(Boolean).at(-1)
+    const name = file.path.split('/').pop()
+    const status = job.error ? t('Ошибка ядра') : !job.id ? t('Запуск ядра…') : job.running !== null
+      ? t('Выполняется ячейка {p0}', { p0: job.running + 1 }) : t('Ядро запущено')
+    const action = t(job.error ? 'Скрыть ошибку ядра' : 'Остановить ядро')
+    return <li key={id} className="quick-row">
+      <button type="button" className="quick-open" disabled={disabled || busy || !path}
+        title={path ?? file.path} onClick={() => onOpen(file)}>
+        <i aria-hidden="true" className={job.error ? 'failed' : job.running !== null ? 'running' : 'idle'} />
+        <span>{name}<small>{status}</small>{location && <small className="quick-location">{location}</small>}</span>
+      </button>
+      <button type="button" className={job.error ? 'quick-remove' : 'quick-stop'}
+        title={action} aria-label={action + ' · ' + (path ?? file.path)} onClick={() => jobs.stop(id)}>
+        {job.error ? '×' : '■'}
+      </button>
+    </li>
+  }
   return <section className="quick-files" aria-label={t('Быстрый доступ к файлам')}>
     <button className="quick-add" type="button" disabled={busy || disabled} onClick={() => setPicker('picking')}
       aria-keyshortcuts="Meta+O"><span aria-hidden="true">＋</span>{t('Открыть файл')}<kbd>⌘O</kbd></button>
     {error && <div role="alert" className="inline-error">{error}</div>}
-    {(!!items.length || !!other.length) && <div className="quick-list">
-      {items.map(({ job, path }) => {
-        const id = documentKey(job.file)
-        const status = job.error ? t('Ошибка ядра') : job.running !== null ?
-          t('Выполняется ячейка {p0}', { p0: job.running + 1 }) : t('Ядро запущено')
-        return <div key={id} className="quick-row">
-          <button type="button" className="quick-open" disabled={disabled || !path} title={path ?? job.file.path}
-            onClick={() => onOpen(job.file)}>
-            <i className={job.error ? 'failed' : job.running !== null ? 'running' : 'idle'} />
-            <span>{job.file.path.split('/').pop()}<small>{status}</small></span>
+    <section className="quick-running" aria-label={t('Запущенные ноутбуки')}>
+      <h2 className="quick-heading">
+        {running.length ? <button type="button" aria-expanded={showRunning} aria-controls={runningListId}
+          onClick={() => setShowRunning(value => !value)}>
+          <span className="quick-disclosure" aria-hidden="true">{showRunning ? '⌄' : '›'}</span>
+          {t('Запущенные ноутбуки')}<span className="quick-count">{running.length}</span>
+        </button> : <span>{t('Запущенные ноутбуки')}<span className="quick-count">0</span></span>}
+      </h2>
+      {!!running.length && <ul className="quick-list" id={runningListId} hidden={!showRunning}>{running.map(jobRow)}</ul>}
+    </section>
+    {(!!failed.length || !!pinned.length) && <div className="quick-list quick-other">
+      {!!failed.length && <section aria-label={t('Ошибки ядер')}>
+        <h2 className="quick-heading"><span>{t('Ошибки ядер')}</span></h2>
+        <ul>{failed.map(jobRow)}</ul>
+      </section>}
+      {!!pinned.length && <section aria-label={t('Закреплённые файлы')}>
+        <h2 className="quick-heading"><span>{t('Закреплённые файлы')}</span></h2>
+        <ul>{pinned.map(path => <li key={path} className="quick-row">
+          <button type="button" className="quick-open" disabled={disabled || busy} title={path} onClick={() => void open(path)}>
+            <span aria-hidden="true">{/\.ipynb$/i.test(path) ? '[ ]' : '≡'}</span><span>{path.split('/').pop()}</span>
           </button>
-          <button type="button" className="quick-stop" title={t('Остановить ядро')} aria-label={t('Остановить ядро') + ' · ' + job.file.path}
-            onClick={() => jobs.stop(id)}>■</button>
-        </div>
-      })}
-      {other.map(path => <div key={path} className="quick-row">
-        <button type="button" className="quick-open" disabled={disabled || busy} title={path} onClick={() => void open(path)}>
-          <span aria-hidden="true">{/\.ipynb$/i.test(path) ? '[ ]' : '≡'}</span><span>{path.split('/').pop()}</span>
-        </button>
-        <button type="button" className="quick-remove" title={t('Убрать из быстрого доступа')} aria-label={t('Убрать из быстрого доступа') + ' · ' + path}
-          onClick={() => persist(pins.filter(p => p !== path))}>×</button>
-      </div>)}
+          <button type="button" className="quick-remove" title={t('Убрать из быстрого доступа')} aria-label={t('Убрать из быстрого доступа') + ' · ' + path}
+            onClick={() => persist(pins.filter(p => p !== path))}>×</button>
+        </li>)}</ul>
+      </section>}
     </div>}
     {picker === 'picking' && createPortal(<EnvFilePicker mode="open" token={token} initialPath={folder}
       onClose={() => setPicker('closed')} onSelect={path => void open(path, true)} />, document.body)}

@@ -1,6 +1,11 @@
 import type { Messages } from '../i18n-types.ts'
 
 export default {
+  'Запущенные ноутбуки': { en: 'Running notebooks', es: 'Cuadernos activos' },
+  'Закреплённые файлы': { en: 'Pinned files', es: 'Archivos fijados' },
+  'Ошибки ядер': { en: 'Kernel errors', es: 'Errores del kernel' },
+  'Скрыть ошибку ядра': { en: 'Dismiss kernel error', es: 'Ocultar error del kernel' },
+  'Запуск ядра…': { en: 'Starting kernel…', es: 'Iniciando kernel…' },
   'Закомментировать строку или выделение в Python и обратно': { en: 'Toggle comments on the current or selected Python lines', es: 'Comentar o descomentar la línea actual o las seleccionadas en Python' },
   'Тип ячейки': { en: 'Cell type', es: 'Tipo de celda' },
   'Переместить выше': { en: 'Move cell up', es: 'Subir celda' },
