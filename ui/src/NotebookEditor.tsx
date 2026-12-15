@@ -328,6 +328,7 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
           const markdown = cell.cell_type === 'markdown'
           const source = lines(cell.source)
           const executing = running === i
+          const showOutput = isCode && !executing && !!cell.outputs?.length
           const cellAction = t(executing ? 'Остановить и сбросить ядро' : 'Выполнить ячейку')
           return <div key={cell.id || i} data-index={i} className={'nb-cell' + (executing ? ' nb-running' : '') + (active === i ? ' nb-active' : '')}
             role="group" aria-label={t('Ячейка {p0}', { p0: i + 1 })} tabIndex={active === i ? 0 : -1}
@@ -381,11 +382,11 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
                       update(book.cells.map((c, j) => i === j ? withSource(c, el.value) : c))
                     }
                   }} />}
-              {isCode && !!cell.outputs?.length && <div className="nb-output"><Output cell={cell} /></div>}
+              {showOutput && <div className="nb-output"><Output cell={cell} /></div>}
             </div>
             <div className="nb-tools">
               {markdown && <button disabled={busy} title={t('Редактировать Markdown')} onClick={() => { setMarkdownEdit(markdownEdit === i ? null : i); focus({ index: i, edit: true }) }}>{markdownEdit === i ? '✓' : '✎'}</button>}
-              {isCode && !!cell.outputs?.length && <button disabled={busy} title={t('Очистить вывод')} onClick={() => update(book.cells.map((c, j) => i === j ? { ...c, outputs: [], execution_count: null } : c))}>⌫</button>}
+              {showOutput && <button disabled={busy} title={t('Очистить вывод')} onClick={() => update(book.cells.map((c, j) => i === j ? { ...c, outputs: [], execution_count: null } : c))}>⌫</button>}
               <button disabled={busy} title={t('Удалить ячейку')} onClick={() => {
                 if (window.confirm(t('Удалить ячейку?'))) apply('delete', i)
               }}>×</button>
