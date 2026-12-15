@@ -327,16 +327,25 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
           const isCode = cell.cell_type === 'code'
           const markdown = cell.cell_type === 'markdown'
           const source = lines(cell.source)
-          return <div key={cell.id || i} data-index={i} className={'nb-cell' + (running === i ? ' nb-running' : '') + (active === i ? ' nb-active' : '')}
+          const executing = running === i
+          const cellAction = t(executing ? 'Остановить и сбросить ядро' : 'Выполнить ячейку')
+          return <div key={cell.id || i} data-index={i} className={'nb-cell' + (executing ? ' nb-running' : '') + (active === i ? ' nb-active' : '')}
             role="group" aria-label={t('Ячейка {p0}', { p0: i + 1 })} tabIndex={active === i ? 0 : -1}
             onFocus={() => select(i)}
             onClick={e => {
               if (e.target instanceof Element && !e.target.closest('textarea,button')) e.currentTarget.focus({ preventScroll: true })
             }}>
             <div className="nb-gutter">
-              {isCode ? <><button className="nb-play" disabled={busy || !valid} title={t('Выполнить ячейку') + ' (Shift+Enter)'} aria-keyshortcuts="Shift+Enter" aria-label={t('Выполнить ячейку')}
-                onClick={() => { focus({ index: i, edit: true }); void run(i) }}>▶</button>
-                <span>[{running === i ? '*' : cell.execution_count ?? ' '}]</span></> : <span>{markdown ? 'M↓' : 'Raw'}</span>}
+              {isCode ? <>
+                <button type="button" className={executing ? 'nb-play nb-stop' : 'nb-play'}
+                  disabled={!executing && (busy || !valid)}
+                  title={executing ? cellAction : cellAction + ' (Shift+Enter)'} aria-label={cellAction}
+                  aria-keyshortcuts={executing ? undefined : 'Shift+Enter'}
+                  onClick={executing ? reset : () => { focus({ index: i, edit: true }); void run(i) }}>
+                  {executing ? '■' : '▶'}
+                </button>
+                <span>[{executing ? '*' : cell.execution_count ?? ' '}]</span>
+              </> : <span>{markdown ? 'M↓' : 'Raw'}</span>}
             </div>
             <div className="nb-content">
               {markdown && markdownEdit !== i ?
