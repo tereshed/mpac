@@ -1,6 +1,8 @@
 import type { Messages } from '../i18n-types.ts'
 
 export default {
+  'Откроется версия с диска. Несохранённые правки и вывод ячеек будут отброшены.': { en: 'Open the version on disk and discard unsaved edits and cell output.', es: 'Abre la versión del disco y descarta los cambios sin guardar y la salida de las celdas.' },
+  'Черновик изменился. Подтвердите сброс ещё раз.': { en: 'The draft changed. Confirm again to discard it.', es: 'El borrador cambió. Confirma de nuevo para descartarlo.' },
   'Ноутбуки': { en: 'Notebooks', es: 'Cuadernos' },
   'Нет запущенных ноутбуков': { en: 'No running notebooks', es: 'No hay cuadernos activos' },
   'Файл удалён': { en: 'File removed', es: 'Archivo eliminado' },

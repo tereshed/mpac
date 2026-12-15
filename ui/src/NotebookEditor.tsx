@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { ApiError, api, errorMessage } from './api'
@@ -11,6 +12,7 @@ import { readPreference } from './session-management'
 import { useNotebookJobs } from './NotebookContext'
 import { cellCommand, changeCells, commentShortcut, togglePythonComment, type CellAction, type Removed } from './notebook-commands.ts'
 import { NotebookHelp, NotebookTools } from './NotebookTools'
+import Modal from './Modal'
 import './notebook.css'
 
 interface Props {
@@ -47,7 +49,10 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [reload, setReload] = useState(0)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [discardError, setDiscardError] = useState('')
+  const [discarding, setDiscarding] = useState(false)
+  const discardRequest = useRef<AbortController | null>(null)
   const running = job?.running ?? null
   const [markdownEdit, setMarkdownEdit] = useState<number | null>(null)
   const [environment, setEnvironment] = useState(() => readPreference(kernelPreference(file), ''))
@@ -65,6 +70,7 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
     const abort = new AbortController()
     setError(''); setSaved(false)
     if (fileRemoved) {
+      setConfirmDiscard(false)
       const draft = drafts.get(draftKey)
       if (draft) setBase(draft)
       return
@@ -72,15 +78,17 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
     request<{ content: string; revision: string }>({ action: 'open', file }, abort.signal)
       .then(data => {
         if (abort.signal.aborted) return
-        const draft = reload === 0 && drafts.get(draftKey)
-        if (!draft) drafts.delete(draftKey)
+        const draft = drafts.get(draftKey)
         const current = draft || { ...data, text: data.content }
         setBase(current)
         if (draft && draft.content !== data.content) setError(t('Файл изменился на диске. Черновик сохранён.'))
       })
       .catch(e => { if (!abort.signal.aborted) setError(errorMessage(e)) })
-    return () => abort.abort()
-  }, [file, token, draftKey, drafts, reload, fileRemoved])
+    return () => {
+      abort.abort()
+      discardRequest.current?.abort()
+    }
+  }, [file, token, draftKey, drafts, fileRemoved])
 
   const loaded = !!book
   useLayoutEffect(() => {
@@ -91,7 +99,7 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
   }, [jobs, draftKey, loaded])
 
   const dirty = drafts.has(draftKey)
-  const busy = saving || running !== null || disabled || fileRemoved
+  const busy = saving || discarding || running !== null || disabled || fileRemoved
   const valid = book && pythonNotebook(book)
   const update = (cells: Cell[]) => {
     if (!book || !base) return
@@ -187,11 +195,58 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
     }
   }
 
+  const discardDraft = async () => {
+    const draft = drafts.get(draftKey)
+    if (!draft || busy || discardRequest.current) return
+    const abort = new AbortController()
+    discardRequest.current = abort
+    setDiscarding(true)
+    setDiscardError('')
+    try {
+      const disk = await request<{ content: string; revision: string }>({ action: 'open', file }, abort.signal)
+      if (abort.signal.aborted) return
+      if (!parseNotebook(disk.content)) {
+        setDiscardError(t('Не удалось прочитать ноутбук Jupyter 4. Проверьте JSON в исходнике.'))
+        return
+      }
+      if (drafts.get(draftKey) !== draft) {
+        setDiscardError(t('Черновик изменился. Подтвердите сброс ещё раз.'))
+        return
+      }
+      drafts.delete(draftKey)
+      setBase({ ...disk, text: disk.content })
+      setLastEdit(undefined)
+      setSaved(false)
+      setError('')
+      setMarkdownEdit(null)
+      setRemoved([])
+      select(0)
+      list.current?.scrollTo(0, 0)
+      setConfirmDiscard(false)
+    } catch (failure) {
+      if (!abort.signal.aborted) setDiscardError(errorMessage(failure))
+    } finally {
+      discardRequest.current = null
+      setDiscarding(false)
+    }
+  }
+
   const hasCode = book?.cells.some(cell => cell.cell_type === 'code')
   return <section className="notebook" onKeyDown={e => {
     if (e.currentTarget.contains(e.target as Node) && (e.metaKey || e.ctrlKey) && (e.code === 'KeyS' || e.key.toLowerCase() === 's')) { e.preventDefault(); void save() }
   }}>
     {help && <NotebookHelp close={() => setHelp(false)} />}
+    {confirmDiscard && !fileRemoved && createPortal(<Modal title={t('Сбросить черновик')}
+      subtitle={t('Откроется версия с диска. Несохранённые правки и вывод ячеек будут отброшены.')}
+      busy={discarding} onClose={() => setConfirmDiscard(false)}>
+      {discardError && <p className="inline-error" role="alert">{discardError}</p>}
+      <div className="modal-actions">
+        <button type="button" className="button secondary" onClick={() => setConfirmDiscard(false)} disabled={discarding}>{t('Отмена')}</button>
+        <button type="button" className="button danger" onClick={() => void discardDraft()} disabled={busy || !dirty}>
+          {t(discarding ? 'Читаем файл…' : 'Сбросить черновик')}
+        </button>
+      </div>
+    </Modal>, document.body)}
     {book && <div className="nb-toolbar" onKeyDown={e => {
       // Modified Enter is reserved for cells, even when Run all has focus.
       if (notebookEnterAction(e.nativeEvent)) { e.preventDefault(); e.stopPropagation() }
@@ -208,11 +263,8 @@ export default function NotebookEditor({ token, projectId, rootId, path, drafts,
       {python && running === null && <button className="button secondary compact" onClick={reset}>■ {t('Остановить ядро')}</button>}
       <KernelPicker token={token} file={file} disabled={busy} active={!!python} prefix={environment} missing={missing}
         onChange={value => { reset(); setEnvironment(value) }} />
-      {dirty && <button className="nb-link" disabled={busy} onClick={() => {
-        if (window.confirm(t('Сбросить черновик и открыть текущую версию файла?'))) {
-          setMarkdownEdit(null); setRemoved([]); select(0); setReload(v => v + 1)
-        }
-      }}>{t('Сбросить черновик')}</button>}
+      {dirty && <button type="button" className="button secondary compact" aria-haspopup="dialog" disabled={busy}
+        onClick={() => { setDiscardError(''); setConfirmDiscard(true) }}>{t('Сбросить черновик')}</button>}
     </div>}
     {fileRemoved && <div role="status" className="notice">
       {t(dirty ? 'Файл удалён. Черновик остался в редакторе.' : 'Файл удалён')}
