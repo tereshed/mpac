@@ -28,7 +28,6 @@
   .split-view .files-body { position:relative }
   .split-view .file-tree { position:absolute; inset:0 auto 0 0; width:min(85%, 280px); z-index:3; box-shadow:6px 0 20px #0005 }
   .split-view .nb-cell { grid-template-columns:34px minmax(0,1fr) 26px }
-  .split-view .nb-content textarea { font-size:12px; padding:8px }
   .split-view .nb-state span:first-child { flex-basis:100% }
   .split-view .file-document>article.markdown { padding:14px }
 }
