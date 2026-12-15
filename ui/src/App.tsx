@@ -44,6 +44,7 @@ import './mobile-workspace.css'
 import { mobileClient, forgetMobileConnection } from './native-mobile'
 
 type Tab = 'terminal' | 'files' | 'review'
+type NotebookView = 'files' | 'split'
 interface ReviewLaunchRequest { rootId: string; requiredRootIds: string[]; onReady: (session: Session) => void }
 interface ReviewLaunch extends ReviewLaunchRequest { project: Project; epoch: number }
 const EMPTY: State = { projects: [], sessions: [], agents: [], prototype: true }
@@ -127,7 +128,7 @@ export default function App() {
   const [reviewLaunch, setReviewLaunch] = useState<ReviewLaunch | null>(null)
   const [picker, setPicker] = useState<PickerState>('closed')
   const [direct, setDirect] = useState<DocumentFile | null>(null)
-  const sessionFiles = useMemo(() => new Map<string, DocumentFile>(), [authEpoch])
+  const sessionNotebooks = useMemo(() => new Map<string, { file: DocumentFile; view: NotebookView }>(), [authEpoch])
   const [requestedFile, setRequestedFile] = useState<FileOpenRequest | null>(null)
   const [repositoryRevision, setRepositoryRevision] = useState(0)
   const [repositoryBusy, setRepositoryBusy] = useState(false)
@@ -223,9 +224,13 @@ export default function App() {
   const currentSessionId = selectedSession?.id
   const rememberFile = useCallback((file: DocumentFile | null) => {
     if (!currentSessionId || !localFiles) return
-    if (file && /\.ipynb$/i.test(file.path)) sessionFiles.set(currentSessionId, file)
-    else sessionFiles.delete(currentSessionId)
-  }, [currentSessionId, sessionFiles, localFiles])
+    if (file && /\.ipynb$/i.test(file.path)) {
+      sessionNotebooks.set(currentSessionId, { file, view: view === 'split' ? 'split' : 'files' })
+    } else sessionNotebooks.delete(currentSessionId)
+  }, [currentSessionId, sessionNotebooks, localFiles, view])
+  useEffect(() => {
+    if (tab === 'files' && standalone) rememberFile(standalone)
+  }, [tab, standalone, rememberFile])
   const visibleSessions = state.sessions.filter(session => state.projects.some(project => project.id === session.project_id))
   const attention = visibleSessions.filter(needsAttention)
   const live = visibleSessions.filter(isRunning)
@@ -251,16 +256,19 @@ export default function App() {
     setRootId(root?.id || request.rootId)
     setReviewLaunch({ ...request, project, epoch: authEpoch })
   }
-  const showFile = (file: DocumentFile, session = selectedSession, keepOpen = false) => {
+  const showFile = (file: DocumentFile, session = selectedSession, savedView?: NotebookView) => {
     if (!localFiles || authEpoch !== authGeneration.current) return
     if (file.project && !state.projects.some(p => p.id === file.project && p.roots.some(r => r.id === file.root))) return
     const sameProject = file.project && file.project === (session?.project_id ?? project?.id)
     setDirect(sameProject ? null : file)
     if (sameProject) setRootId(file.root)
-    if (!keepOpen || requestedFile) setRequestedFile(file.project ? { requestId: crypto.randomUUID(), epoch: authEpoch, projectId: file.project, rootId: file.root, path: file.path } : null)
-    if (session && /\.ipynb$/i.test(file.path)) sessionFiles.set(session.id, file)
-    else if (session) sessionFiles.delete(session.id)
-    setTab(desktopRail && wide && session && (!keepOpen || split) ? 'split' : 'files')
+    setRequestedFile(file.project ? { requestId: crypto.randomUUID(), epoch: authEpoch, projectId: file.project, rootId: file.root, path: file.path } : null)
+    const nextView = savedView ?? (desktopRail && wide && session ? 'split' : 'files')
+    if (session) {
+      if (/\.ipynb$/i.test(file.path)) sessionNotebooks.set(session.id, { file, view: nextView })
+      else sessionNotebooks.delete(session.id)
+    }
+    setTab(nextView)
     setActionError(''); setShowProjects(false)
   }
   const openTerminalFile = (reference: string) => {
@@ -295,19 +303,35 @@ export default function App() {
     refreshSafely()
   }
 
-  const chooseProject = (id: string) => { setDirect(null); startupSession.current = ''; setRequestedFile(null); setProjectId(id); savePreference('mpac-selected-project', id); setExpandedProjects(previous => ({ ...previous, [id]: true })); setSessionId(''); setRootId(''); setActionError('') }
+  const chooseProject = (id: string) => {
+    if (desktopRail && localFiles) {
+      const projectSessions = state.sessions.filter(session => session.project_id === id)
+      const session = projectSessions.find(isRunning) ?? projectSessions[0]
+      if (session) {
+        chooseSession(session)
+        return
+      }
+      setTab('terminal')
+    }
+    setDirect(null)
+    startupSession.current = ''
+    setRequestedFile(null)
+    setProjectId(id)
+    savePreference('mpac-selected-project', id)
+    setExpandedProjects(previous => ({ ...previous, [id]: true }))
+    setSessionId('')
+    setRootId('')
+    setActionError('')
+  }
   const chooseSession = (session: Session) => {
-    const openNotebook = tab === 'files' && localFiles
-      ? currentSessionId ? sessionFiles.get(currentSessionId) : standalone && /\.ipynb$/i.test(standalone.path) ? standalone : undefined
-      : undefined
     setDirect(null)
     if (startupSession.current !== session.id) startupSession.current = ''
     setMobileSheet(null); setRequestedFile(null); setProjectId(session.project_id)
     savePreference('mpac-selected-project', session.project_id)
     setExpandedProjects(previous => ({ ...previous, [session.project_id]: true }))
     setSessionId(session.id); setRootId(session.root_id); setTab('terminal'); setShowProjects(false); setActionError('')
-    const file = sessionFiles.get(session.id) ?? openNotebook
-    if (file) showFile(file, session, !!openNotebook && documentKey(file) === documentKey(openNotebook))
+    const notebook = sessionNotebooks.get(session.id)
+    if (notebook) showFile(notebook.file, session, notebook.view)
   }
   const refreshSafely = () => { void refresh().catch(e => setActionError(errorMessage(e))) }
   useEffect(() => {
